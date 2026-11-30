@@ -300,7 +300,24 @@ class MaintenanceTest(unittest.TestCase):
             self.assertEqual(browser.get("/", auth=(USERNAME, "incorrect")).status_code, 401)
             self.assertEqual(browser.get("/", auth=(USERNAME, password)).status_code, 200)
             self.assertEqual(browser.get("https://192.168.1.20:7383/", auth=(USERNAME, password)).status_code, 200)
-            self.assertEqual(browser.post("/maintenance/access", data={"mode": "disable"}, auth=(USERNAME, password),
+            auth = (USERNAME, password)
+            protection = (self.directory / "access.json").read_bytes()
+            for supplied, message in (("", "请输入当前密码。"), ("incorrect-password", "当前密码不正确。")):
+                failed = browser.post("/maintenance/access", data={"mode": "disable", "current_password": supplied},
+                                      auth=auth, headers={"Origin": origin})
+                self.assertEqual(failed.status_code, 403)
+                self.assertIn(message, failed.text)
+                self.assertIn("<details open><summary>关闭密码访问</summary>", failed.text)
+                self.assertEqual((self.directory / "access.json").read_bytes(), protection)
+                self.assertEqual(browser.get("/").status_code, 401)
+            change = {"mode": "enable", "password": "fixture-password-new"}
+            self.assertEqual(browser.post("/maintenance/access", data=change, auth=auth).status_code, 403)
+            self.assertEqual(browser.post("/maintenance/access", data={**change, "current_password": password},
+                                          auth=auth, follow_redirects=False).status_code, 303)
+            self.assertEqual(browser.get("/", auth=auth).status_code, 401)
+            self.assertEqual(browser.post("/maintenance/access",
+                                          data={"mode": "disable", "current_password": change["password"]},
+                                          auth=(USERNAME, change["password"]),
                                           headers={"Origin": origin}, follow_redirects=False).status_code, 303)
             self.assertEqual(browser.get("/").status_code, 200)
 

@@ -11,6 +11,7 @@ from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse, StreamingResponse
 
 from . import VERSION
+from .access import AccessBusy, CurrentPasswordError
 from .maintenance import backup_status, storage_size
 from .reports import midnight
 from .sync import SOURCES, TZ
@@ -119,8 +120,7 @@ def maintenance_router(store, config, access, mcp_state, prune_logs):
                      "activities_link": activities_link},
             headers=HOME_HEADERS, status_code=422 if message else 200)
 
-    @router.get("/maintenance")
-    def maintenance_page(request: Request, notice: str = ""):
+    def render_maintenance(request, notice="", *, password_error=None, password_action=None, status_code=200):
         message = {"disconnected": "已断开 Suunto 授权，本地历史仍可查看。",
                    "busy": "同步正在进行，请完成或暂停后重试。",
                    "retention": "已保存日志保留天数。",
@@ -134,8 +134,13 @@ def maintenance_router(store, config, access, mcp_state, prune_logs):
                      "backup_overview": backup_overview(data_dir, status["last_success_at"]),
                      "protected": access.enabled(),
                      "password_available": local_transport(request, allow_http=access.allow_http),
-                     "http_password": access.allow_http and request.url.scheme == "http"},
-            headers=HOME_HEADERS)
+                     "http_password": access.allow_http and request.url.scheme == "http",
+                     "password_error": password_error, "password_action": password_action},
+            headers=HOME_HEADERS, status_code=status_code)
+
+    @router.get("/maintenance")
+    def maintenance_page(request: Request, notice: str = ""):
+        return render_maintenance(request, notice)
 
     @router.get("/diagnostics.json")
     def diagnostics():
@@ -159,20 +164,25 @@ def maintenance_router(store, config, access, mcp_state, prune_logs):
         return RedirectResponse("/maintenance?notice=retention", status_code=303, headers=NO_CACHE)
 
     @router.post("/maintenance/access")
-    async def save_access(request: Request, mode: Annotated[str, Form()], password: Annotated[str, Form()] = ""):
+    async def save_access(request: Request, mode: Annotated[str, Form()], password: Annotated[str, Form()] = "",
+                          current_password: Annotated[str, Form()] = ""):
         if not local_transport(request, allow_http=access.allow_http):
             raise HTTPException(403, "请先配置可信 HTTPS 反向代理。")
         try:
             if mode == "enable":
-                await asyncio.to_thread(access.set_password, password)
+                await asyncio.to_thread(access.set_password, password, current_password=current_password)
                 notice = "enabled"
             elif mode == "disable":
-                access.clear()
+                await asyncio.to_thread(access.disable, current_password)
                 notice = "disabled"
             else:
                 raise ValueError("访问控制操作无效。")
+        except AccessBusy:
+            return await asyncio.to_thread(render_maintenance, request, password_error="密码验证繁忙，请稍后重试。",
+                                           password_action=mode, status_code=503)
         except ValueError as exc:
-            raise HTTPException(422, str(exc)) from exc
+            return await asyncio.to_thread(render_maintenance, request, password_error=str(exc),
+                                           password_action=mode, status_code=403 if isinstance(exc, CurrentPasswordError) else 422)
         return RedirectResponse(f"/maintenance?notice={notice}#access", status_code=303, headers=NO_CACHE)
 
     return router

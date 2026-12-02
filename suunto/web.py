@@ -486,9 +486,10 @@ def create_app(data_dir=None, *, client=None):
         queue_increment("web")
         return sync_redirect(True)
 
-    def sync_redirect(job):
-        target = "/settings?job=started#sync" if job else "/settings?job=busy#sync"
-        return RedirectResponse(target, status_code=303, headers=NO_CACHE)
+    def sync_redirect(job, *, history=False):
+        result = "started" if job else "busy"
+        section = "&diagnostics=true#backfill" if history else "#sync"
+        return RedirectResponse(f"/settings?job={result}{section}", status_code=303, headers=NO_CACHE)
 
     @app.post("/backfill")
     async def backfill(request: Request, mode: Annotated[str, Form()] = "",
@@ -497,17 +498,17 @@ def create_app(data_dir=None, *, client=None):
             store.dequeue("backfill")
             if task_name == "backfill" and task and not task.done():
                 sync.pause_history.set()
-            return RedirectResponse("/settings?job=pause#sync", status_code=303, headers=NO_CACHE)
+            return RedirectResponse("/settings?job=pause&diagnostics=true#backfill", status_code=303, headers=NO_CACHE)
         pending = bool(store.query("SELECT 1 FROM backfill WHERE next_at<end_at LIMIT 1"))
         if mode == "resume":
             if not pending:
-                return settings_page(request, message="当前没有待继续的历史补采。")
+                return settings_page(request, diagnostics=True, message="当前没有待继续的历史补采。")
             if not store.queued().get("backfill"):
                 store.enqueue("backfill", "backfill")
                 wake.set()
-            return sync_redirect(True)
+            return sync_redirect(True, history=True)
         if pending and mode != "replace":
-            return settings_page(request, message="已有未完成的历史补采，请继续或明确替换。")
+            return settings_page(request, diagnostics=True, message="已有未完成的历史补采，请继续或明确替换。")
         today = datetime.now(TZ).date()
         try:
             if mode in ("90", "365"):
@@ -519,18 +520,18 @@ def create_app(data_dir=None, *, client=None):
             if not first <= last <= today:
                 raise ValueError
         except ValueError:
-            return settings_page(request, message="请输入有效的补采范围，结束日期不能晚于今天。")
+            return settings_page(request, diagnostics=True, message="请输入有效的补采范围，结束日期不能晚于今天。")
         begin = datetime.combine(first, clock_time.min, TZ)
         finish = min(datetime.now(TZ).replace(microsecond=0),
                      datetime.combine(last + timedelta(days=1), clock_time.min, TZ))
         if begin >= finish:
-            return settings_page(request, message="所选时间范围尚无可查询时段。")
+            return settings_page(request, diagnostics=True, message="所选时间范围尚无可查询时段。")
         if task_name == "backfill" and task and not task.done():
-            return sync_redirect(False)
+            return sync_redirect(False, history=True)
         store.prepare_backfill((source for source, (_, chunk) in SOURCES.items() if chunk is not None),
                                begin.isoformat(), finish.isoformat(), activate=True)
         wake.set()
-        return sync_redirect(True)
+        return sync_redirect(True, history=True)
 
     @app.post("/sync/window")
     async def retry_sync_window(source: Annotated[str, Form()], start: Annotated[str, Form()],
@@ -572,7 +573,8 @@ def create_app(data_dir=None, *, client=None):
     def sync_page():
         return RedirectResponse("/settings#sync", status_code=303, headers=NO_CACHE)
 
-    def settings_page(request, *, saved=False, preferences_saved=False, amap_saved=False, message=None, oauth_error=None):
+    def settings_page(request, *, saved=False, preferences_saved=False, amap_saved=False, message=None,
+                      oauth_error=None, diagnostics=False):
         status = sync_status()
         status["backfill_pending"] = any(row["next_at"] < row["end_at"] for row in status["backfill"])
         for row in status["backfill"]:
@@ -606,6 +608,7 @@ def create_app(data_dir=None, *, client=None):
                      "settings_minutes": config.load(), "discovery": discovery, "sync_status": status,
                      "sources": sources, "source_labels": SOURCE_LABELS, "prefs": prefs,
                      "target_window": target_window,
+                     "diagnostics_open": diagnostics or request.query_params.get("diagnostics") == "true",
                      "access_protected": access.enabled(), "connection": mcp_state(),
                      "account_has_data": account_has_data(),
                      "oauth_workouts_ready": request.query_params.get("authorized") == "true" and has_workouts()},

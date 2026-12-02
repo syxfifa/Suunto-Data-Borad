@@ -20,7 +20,7 @@
 {% if report_window is defined %}<script defer src="/static/report-dates.js?v=1.0.18"></script>{% endif %}
 {% if settings_minutes is defined %}
 <nav class="section-nav" aria-label="设置页分区">
-  <a href="#suunto">连接与同步</a><a href="#backfill">历史补采</a><a href="#amap-settings">高德地图</a><a href="/export">导出数据</a><a href="/maintenance">维护</a>
+  <a href="#suunto">连接与同步</a><a href="/settings?diagnostics=true#sync-details">同步详情与诊断</a><a href="#amap-settings">高德地图</a><a href="/export">导出数据</a><a href="/maintenance">维护</a>
 </nav>
 {% if saved %}<p class="notice" role="status">已保存同步间隔。</p>{% endif %}
 <p>看板密码{{ '已启用' if access_protected else '未启用' }}。{% if not access_protected %}
@@ -373,8 +373,9 @@
 </div>
 {% endif %}
 {% if sync_status %}
-<details id="sync-details" class="settings-details"{% if request.query_params.get('source') in source_labels %} open{% endif %}>
+<details id="sync-details" class="settings-details"{% if diagnostics_open or request.query_params.get('source') in source_labels %} open{% endif %}>
 <summary>同步详情与诊断{% if sync_status.window_failures %}（{{ sync_status.window_failures|length }} 个待修复窗口）{% endif %}</summary>
+<p><a href="#backfill">查看历史补采</a></p>
 {% if discovery.checked_at %}<p class="meta">最近探测 {{ local_time(discovery.checked_at) }}</p>{% endif %}
 {% if discovery.tools %}<p>MCP 可用工具（{{ discovery.tools|length }}）</p>
 <ul>{% for tool in discovery.tools %}<li><code>{{ tool.name }}</code></li>{% endfor %}</ul>
@@ -454,7 +455,6 @@
   {% endfor %}</ul>
 </section>
 {% endif %}
-</details>
 <section class="table-wrap" id="backfill">
   <h2>历史补采</h2>
   <p>补采运动、睡眠、恢复和日常活动。日期使用北京时间，包含结束当天。</p>
@@ -486,6 +486,7 @@
     {% if pending %}<button name="mode" value="replace">用此日期替换未完成的任务</button>{% endif %}
   </form>
 </section>
+</details>
 {% endif %}
 {% if settings_minutes is defined %}{% include "preferences.html" %}{% endif %}
 {% endblock %}

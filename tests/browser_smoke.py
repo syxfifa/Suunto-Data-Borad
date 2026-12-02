@@ -415,6 +415,11 @@ def exercise(browser, origin, fixture, width):
         expect(page.get_by_label("数据来源")).to_have_value("手机")
         expect(page.get_by_text("每日目标 7000 步", exact=False)).to_be_visible()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+        page.goto(origin + "/settings")
+        expect(page.get_by_role("heading", name="历史补采", exact=True)).to_be_hidden()
+        page.get_by_role("navigation", name="设置页分区").get_by_role("link", name="同步详情与诊断").click()
+        page.get_by_role("link", name="查看历史补采").click()
+        expect(page.locator("#sync-details #backfill")).to_be_visible()
         exercise_amap(context, page, origin, store, when.isoformat(), now.isoformat(), width)
 
 

@@ -531,17 +531,22 @@ class SyncTest(unittest.TestCase):
             return fake.mcp_sample(name, args, discovered)
 
         fake.sample = wait_for_release
+        fake.credential = lambda: {}
         with TestClient(create_app(self.store.path.parent, client=fake)) as browser:
             try:
                 result = browser.post("/backfill", data={"mode": "custom", "start": "2020-01-01", "end": "2020-02-01"},
                                       follow_redirects=False)
                 self.assertEqual(result.status_code, 303)
+                self.assertEqual(result.headers["location"], "/settings?job=started&diagnostics=true#backfill")
                 self.assertTrue(entered.wait(2))
                 status = browser.get("/api/status").json()
                 self.assertTrue(status["running"])
                 self.assertEqual(status["task"], "backfill")
                 self.assertEqual(browser.post("/api/sync").status_code, 409)
-                browser.post("/backfill", data={"mode": "pause"}, follow_redirects=False)
+                paused = browser.post("/backfill", data={"mode": "pause"}, follow_redirects=False)
+                diagnostics = browser.get(paused.headers["location"]).text
+                self.assertIn('id="sync-details" class="settings-details" open', diagnostics)
+                self.assertIn('href="#backfill">查看历史补采</a>', diagnostics)
             finally:
                 finish_request.set()
             for _ in range(30):
@@ -551,3 +556,4 @@ class SyncTest(unittest.TestCase):
                 Event().wait(0.03)
             self.assertEqual(status["runs"][0]["status"], "paused")
             self.assertTrue(any(row["next_at"] < row["end_at"] for row in status["backfill"]))
+            self.assertIn("继续上次补采", browser.get(paused.headers["location"]).text)

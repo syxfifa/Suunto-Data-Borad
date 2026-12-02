@@ -596,7 +596,6 @@ def create_app(data_dir=None, *, client=None):
                    for name, meta in SOURCES.items()]
         prefs = config.read()
         map_settings = amap_config.read()
-        bindings = wellness_bindings(prefs) if request.query_params.get("edit_preferences") == "true" else None
         return TEMPLATES.TemplateResponse(
             request=request, name="dashboard.html",
             context={"title": "设置", "saved": saved, "preferences_saved": preferences_saved,
@@ -605,35 +604,13 @@ def create_app(data_dir=None, *, client=None):
                      "amap_has_key": bool(map_settings.get("key")), "amap_has_secret": bool(map_settings.get("secret")),
                      "message": message, "oauth_error": oauth_error,
                      "settings_minutes": config.load(), "discovery": discovery, "sync_status": status,
-                     "sources": sources, "source_labels": SOURCE_LABELS, "prefs": prefs, "bindings": bindings,
+                     "sources": sources, "source_labels": SOURCE_LABELS, "prefs": prefs,
                      "target_window": target_window,
                      "access_protected": access.enabled(), "connection": mcp_state(),
                      "account_has_data": account_has_data(),
                      "oauth_workouts_ready": request.query_params.get("authorized") == "true" and has_workouts()},
             headers=NO_CACHE if request.url.path == "/oauth/callback" else HOME_HEADERS,
         )
-
-    def wellness_bindings(prefs):
-        field_sets = wellness_fields()
-        configured = prefs.get("wellness_fields", {})
-        cutoff = midnight(datetime.now(TZ).date() - timedelta(days=89)).isoformat()
-        samples = {source: store.query(
-            "SELECT count(*) AS n FROM records WHERE source=? AND occurred_at>=?", (source, cutoff)
-        )[0]["n"] for source in field_sets}
-        stage_unit = {"seconds": "秒", "minutes": "分钟", "ms": "毫秒"}[prefs.get("sleep_stage_unit", "seconds")]
-        bindings = []
-        for key, (source, label, kind) in WELLNESS_FIELDS.items():
-            options = mapping_fields(field_sets[source], kind)
-            selected = configured.get(key)
-            stage = key in {"deep", "light", "rem"}
-            counter = "nonnegative" if stage else "timestamps" if kind == "text" else "samples"
-            unit = stage_unit if stage else {"hrv": "毫秒", "resting_hr": "bpm"}.get(
-                key, "ISO 日期时间" if kind == "text" else "Suunto 原值")
-            valid = sum(row[counter] for row in field_sets[source] if row["name"] == selected
-                        and (kind != "number" or row["type"] in {"integer", "real"}))
-            bindings.append({"key": key, "label": label, "options": options, "selected": selected,
-                             "unit": unit, "valid": valid, "samples": samples[source]})
-        return bindings
 
     @app.get("/settings")
     def settings(request: Request, saved: bool = False, authorized: bool = False, refresh_required: bool = False,

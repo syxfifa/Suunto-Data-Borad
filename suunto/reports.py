@@ -5,6 +5,7 @@ from datetime import date, datetime, time, timedelta
 from statistics import mean, median
 from urllib.parse import urlencode
 
+from .wellness_fields import reading, STAGE_MINUTE_DIVISORS
 from .sync import TZ, timestamp
 from .views import WORKOUT_DIVISORS, chart, covers, numeric, summary, workout_display_value, workout_speed, workout_value
 
@@ -253,8 +254,8 @@ def sleep_sessions(entries, fields):
     for at, row in entries:
         data = row["entryData"]
         duration = numeric(data.get("Duration"))
-        start = parsed_stamp(data.get(fields.get("bedtime")))
-        end = parsed_stamp(data.get(fields.get("wake")))
+        start = parsed_stamp(reading(data, "bedtime", fields)[0])
+        end = parsed_stamp(reading(data, "wake", fields)[0])
         if start and end and start >= end:
             start = end = None
         wake_day = (end or at)[:10]
@@ -271,10 +272,10 @@ def sleep_sessions(entries, fields):
     return sorted(sessions.values(), key=lambda item: (item["day"], item["stamp"]))
 
 
-def values_by_day(entries, field):
+def values_by_day(entries, key, fields):
     output = defaultdict(list)
     for at, row in entries:
-        value = numeric(row["entryData"].get(field))
+        value = numeric(reading(row["entryData"], key, fields)[0])
         if value is not None:
             output[at[:10]].append(value)
     return output
@@ -295,9 +296,10 @@ def wellness(sleep, recovery, training, days, fields, stage_unit, *, training_co
     for key, label in (("deep", "深睡"), ("light", "浅睡"), ("rem", "REM")):
         sums = defaultdict(list)
         for item in sessions:
-            value = numeric(item["data"].get(fields.get(key)))
+            raw, unit = reading(item["data"], key, fields, stage_unit)
+            value = numeric(raw)
             if value is not None and value >= 0:
-                sums[item["day"]].append(value / {"seconds": 60, "minutes": 1, "ms": 60000}[stage_unit])
+                sums[item["day"]].append(value / STAGE_MINUTE_DIVISORS[unit])
         if sums:
             stage_values[label] = sums
     sleep_week = {}
@@ -311,7 +313,7 @@ def wellness(sleep, recovery, training, days, fields, stage_unit, *, training_co
         charts.append({**stages, "kind": "bar", "stacked": True})
     quality = defaultdict(list)
     for item in sessions:
-        value = numeric(item["data"].get(fields.get("quality")))
+        value = numeric(reading(item["data"], "quality", fields)[0])
         if value is not None:
             quality[item["day"]].append(value)
     if quality:
@@ -355,7 +357,7 @@ def wellness(sleep, recovery, training, days, fields, stage_unit, *, training_co
     charts[-1].update(group="recovery", hint="按有效样本计算各状态占比。")
     latest_metrics = []
     for key, title in (("hrv", "HRV（ms）"), ("resting_hr", "静息心率（bpm）")):
-        values = values_by_day(recovery, fields.get(key))
+        values = values_by_day(recovery, key, fields)
         baseline = {}
         for i, day in enumerate(labels):
             prior = [median(values[d]) for d in labels[max(0, i-14):i] if d in values]
@@ -365,7 +367,7 @@ def wellness(sleep, recovery, training, days, fields, stage_unit, *, training_co
             charts.append(line(title, labels, {"日中位数": values, "14 日个人基线": baseline}, median))
             charts[-1].update(group="metrics", hint="按日取中位数。14 日个人基线至少需要此前 3 天有效读数。")
             for at, row in reversed(recovery):
-                value = numeric(row["entryData"].get(fields.get(key)))
+                value = numeric(reading(row["entryData"], key, fields)[0])
                 if at[:10] in labels and value is not None:
                     in_range = [values[day] for day in labels if day in values]
                     latest_metrics.append((title, value, at, len(in_range), sum(map(len, in_range))))
@@ -387,7 +389,7 @@ def wellness(sleep, recovery, training, days, fields, stage_unit, *, training_co
                             {"身体资源": [points[k] for k in sorted(points)]}))
         charts[-1]["group"] = "recovery"
     rows = [[item["day"], item["start"], item["end"],
-             item["data"].get(fields.get("sleep_kind")),
+             reading(item["data"], "sleep_kind", fields)[0],
              round(item["duration"]/3600, 2) if item["duration"] is not None and item["duration"] >= 0 else None]
             for item in reversed(sessions)]
     return charts, rows, len(totals), latest_metrics

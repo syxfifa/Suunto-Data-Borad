@@ -156,6 +156,26 @@ class ReportsTest(unittest.TestCase):
         self.assertEqual(charts[1]["columns"]["深睡"], [60])
         self.assertEqual(latest[0][1], 42)
 
+    def test_auto_wellness_units_ambiguity_gaps_and_legacy_override(self):
+        days = dates(date(2026, 1, 2), date(2026, 1, 3))
+        at = "2026-01-02T08:00:00+08:00"
+        sleep = [(at, {"entryData": {"deepSleepSeconds": 3600, "light_sleep_ms": 1800000,
+                   "remDuration": 12, "remDurationUnit": "min", "SleepQuality": 88,
+                   "Bedtime": "2026-01-01T15:00:00Z", "WakeTime": at, "SleepType": "night"}})]
+        recovery = [(at, {"entryData": {"HRV": 51, "HRVUnit": "ms", "RestingHRBpm": 54}})]
+        charts, rows, _, latest = wellness(sleep, recovery, [], days, {}, "seconds")
+        stages = next(item["columns"] for item in charts if item["title"] == "睡眠阶段（分钟）")
+        self.assertEqual(stages, {"深睡": [60, None], "浅睡": [30, None], "REM": [12, None]})
+        self.assertEqual(rows[0][1:4], ["2026-01-01T23:00:00+08:00", at, "night"])
+        self.assertEqual([item[1] for item in latest], [51, 54])
+        del recovery[0][1]["entryData"]["HRVUnit"]
+        sleep[0][1]["entryData"]["DeepSleepMinutes"] = 25
+        charts, _, _, latest = wellness(sleep, recovery, [], days, {"light": "DeepSleepMinutes"}, "minutes")
+        stages = next(item["columns"] for item in charts if item["title"] == "睡眠阶段（分钟）")
+        self.assertNotIn("深睡", stages)
+        self.assertEqual(stages["浅睡"], [25, None])
+        self.assertEqual([item[1] for item in latest], [54])
+
     def test_daily_goals_keep_independent_sources_and_missing_days(self):
         at = "2026-01-02T06:00:00+08:00"
         entries = [(at, {"Name": "stepcount", "Aggregation": "sum", "Source": source, "Sample": {"Value": steps}})
@@ -253,8 +273,8 @@ class ReportsTest(unittest.TestCase):
                 self.assertNotIn('name="hrv"', browser.get("/settings").text)
                 browser.post("/preferences", data={"section": "goal", "weekly_km": "20"}, follow_redirects=False)
                 observed.assert_not_called()
-                self.assertIn('name="hrv"', browser.get("/settings?edit_preferences=true").text)
-                self.assertEqual(observed.call_count, 2)
+                self.assertNotIn('name="hrv"', browser.get("/settings?edit_preferences=true").text)
+                observed.assert_not_called()
                 self.assertEqual(config.read()["wellness_fields"], {"hrv": "observed"})
                 self.assertEqual(config.read()["sleep_stage_unit"], "ms")
                 browser.post("/preferences", data={"section": "fields", "sleep_stage_unit": "seconds"},

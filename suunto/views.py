@@ -9,6 +9,8 @@ import math
 import re
 from urllib.parse import urlsplit
 
+from .wellness_fields import reading
+
 
 def local_return(value, *allowed_paths):
     if not value or re.search(r"[\\\x00-\x20\x7f]", value):
@@ -328,5 +330,5 @@ def csv_cells(store, source=None, start=None, end=None, *, format="raw", share=F
                              round(balance * 100, 2) if balance is not None and 0 <= balance <= 1 else None,
                              numeric(data.get("StressState")), step, energy)
             private = () if share else (payload.get("workoutName") or payload.get("description"), payload.get("Source"))
-            hrv = numeric(data.get(hrv_field)) if name == "recovery" and hrv_field else None
+            hrv = numeric(reading(data, "hrv", {"hrv": hrv_field})[0]) if name == "recovery" else None
             yield line(prefix + metric_values + private + (workout_value(payload, "pte"), hrv))

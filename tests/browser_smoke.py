@@ -372,17 +372,11 @@ def exercise(browser, origin, fixture, width):
             "entryData": {"SleepId": 1, "Duration": 25200},
         })])
         store.commit(run, "recovery", [("recovery-test", when.isoformat(), {
-            "entryData": {"Balance": .75, "StressState": 4, "HRV": 52},
+            "entryData": {"Balance": .75, "StressState": 4, "hrv_ms": 52},
         })])
         page.goto(origin + "/sleep-recovery")
         readings = page.locator(".wellness-latest")
         expect(readings).to_contain_text("7.0 小时")
-        expect(readings).to_contain_text("尚未配置字段")
-        expect(page.get_by_role("heading", name="HRV 与静息心率")).to_be_visible()
-        page.get_by_role("link", name="配置已采到的睡眠与恢复字段").click()
-        page.get_by_label("HRV（毫秒）").select_option("HRV")
-        page.get_by_role("button", name="保存偏好").click()
-        page.goto(origin + "/sleep-recovery")
         expect(readings).to_contain_text("52 ms")
         expect(readings).to_contain_text("基线样本不足")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")

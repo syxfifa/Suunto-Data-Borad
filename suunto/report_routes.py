@@ -510,18 +510,10 @@ def report_router(store, config, dashboard, mcp_state, retry_after, account_has_
                                if (value := numeric(row["entryData"].get("Balance"))) is not None
                                and 0 <= value <= 1), None)
         metric_states = []
-        observed = store.observed_entry_fields("recovery", midnight(window["today"] - timedelta(days=89)).isoformat())
-        candidates = {row["name"] for row in observed
-                      if row["type"] in ("integer", "real") and row["name"] not in {"Balance", "StressState"}}
         readings = {item[0]: item for item in latest_metrics}
         for key, name, title in (("hrv", "HRV", "HRV（ms）"), ("resting_hr", "静息心率", "静息心率（bpm）")):
-            field = fields.get(key)
-            if not field:
-                message = "尚未配置字段" if candidates else "尚未采到可供配置的数值字段"
-            elif field not in candidates and not any(field in row["entryData"] for _, row in recovery):
-                message = "近期未采到已配置字段"
-            elif title not in readings:
-                message = "所选时段没有有效样本"
+            if title not in readings:
+                message = "所选时段没有可识别的有效读数"
             else:
                 graph = next(item for item in charts if item["title"] == title)
                 baseline = graph["columns"]["14 日个人基线"]

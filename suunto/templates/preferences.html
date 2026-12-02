@@ -1,41 +1,10 @@
 <details id="preferences" class="settings-details"{% if preferences_saved or request.query_params.get('edit_preferences') %} open{% endif %}>
-  <summary>目标与数据偏好</summary>
-  {% if preferences_saved %}<p class="notice" role="status">显示偏好已保存。</p>{% endif %}
+  <summary>每周运动目标</summary>
+  {% if preferences_saved %}<p class="notice" role="status">每周距离目标已保存。</p>{% endif %}
   <form action="/preferences" method="post" class="controls">
     <label>每周距离目标（km）<input name="weekly_km" type="number" min="0.1" step="0.1" value="{{ prefs.weekly_km or '' }}"></label>
     <button name="section" value="goal">保存距离目标</button>
   </form>
-  {% if bindings is none %}
-    <p><a href="/settings?edit_preferences=true#preferences">配置睡眠与恢复字段</a></p>
-  {% else %}
-    <form action="/preferences" method="post">
-      <h3>睡眠与恢复字段</h3>
-      <p>下拉项来自本地真实记录。请先确认字段含义和单位；无可用字段时保持未配置。</p>
-      <div class="controls">
-        {% for binding in bindings %}
-        <div>
-        <label>{{ binding.label }}<select name="{{ binding.key }}" {% if binding.selected %}aria-describedby="binding-{{ binding.key }}"{% endif %}>
-          <option value="">未配置</option>
-          {% if binding.selected and binding.selected not in binding.options %}<option selected>{{ binding.selected }}</option>{% endif %}
-          {% for item in binding.options %}<option {% if item == binding.selected %}selected{% endif %}>{{ item }}</option>{% endfor %}
-        </select></label>
-        {% if binding.selected %}
-        <p class="meta" id="binding-{{ binding.key }}">
-          <code>entryData.{{ binding.selected }}</code> · {{ binding.unit }} · 近 90 天有效样本
-          {{ binding.valid }}/{{ binding.samples }}{% if binding.samples %}（{{ (binding.valid * 100 / binding.samples)|round(1) }}%）{% endif %}
-        </p>
-        {% endif %}
-        </div>
-        {% endfor %}
-        <label>睡眠阶段时长单位<select name="sleep_stage_unit">
-          {% for key, label in [('seconds', '秒'), ('minutes', '分钟'), ('ms', '毫秒')] %}
-          <option value="{{ key }}" {% if prefs.get('sleep_stage_unit', 'seconds') == key %}selected{% endif %}>{{ label }}</option>
-          {% endfor %}
-        </select></label>
-      </div>
-      <button name="section" value="fields">保存偏好</button>
-    </form>
-  {% endif %}
 </details>
 <section id="amap-settings">
   <h2>高德地图预览</h2>

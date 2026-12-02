@@ -207,8 +207,7 @@
       <h2 id="wellness-{{ key }}">{{ label }}</h2>
       {% if group %}
         {% with chart_items = group, chart_heading = 'h3' %}{% include "chart_grid.html" %}{% endwith %}
-      {% else %}{{ empty_state("所选时段没有有效读数。", ("/settings?edit_preferences=true#preferences", "配置已采到的睡眠与恢复字段")) }}{% endif %}
-      {% if key == 'metrics' and group %}<p class="meta"><a href="/settings?edit_preferences=true#preferences">配置已采到的睡眠与恢复字段</a></p>{% endif %}
+      {% else %}<p class="meta">所选时段没有可识别的有效读数。同步到相应指标后会自动显示。</p>{% endif %}
     </div>
   {% endfor %}
 {% else %}

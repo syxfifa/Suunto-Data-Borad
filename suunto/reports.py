@@ -85,30 +85,49 @@ def weekly_progress(rows, previous_rows, begin, now, intervals):
     return {**week, "delta": delta}
 
 
-def aurora_week(first, selected, today, workouts, sleep, recovery, intervals, fields):
+def aurora_week(first, selected, today, workouts, sleep, recovery, intervals, fields, stage_unit="seconds"):
     """Summarize Beijing calendar days without equating missing samples to zero."""
     days = dates(first, first + timedelta(days=6))
     grouped = defaultdict(list)
     for stamp, row in workouts:
         grouped[stamp[:10]].append((stamp, row))
+    sessions = sleep_sessions(sleep, fields)
     durations = defaultdict(list)
+    sleep_quality = defaultdict(list)
+    stage_minutes = {key: defaultdict(list) for key in ("deep", "light", "rem")}
     sleep_days = set()
-    for item in sleep_sessions(sleep, fields):
+    for item in sessions:
         sleep_days.add(item["day"])
         duration = item["duration"]
         if duration is not None and duration >= 0:
             durations[item["day"]].append(duration)
+        quality = numeric(reading(item["data"], "quality", fields)[0])
+        if quality is not None:
+            sleep_quality[item["day"]].append(quality)
+        for key in ("deep", "light", "rem"):
+            raw, unit = reading(item["data"], key, fields, stage_unit)
+            val = numeric(raw)
+            if val is not None and val >= 0:
+                stage_minutes[key][item["day"]].append(val / STAGE_MINUTE_DIVISORS[unit])
     balance, morning = defaultdict(list), {}
+    stress_states = defaultdict(list)
+    hrv_by_day = values_by_day(recovery, "hrv", fields)
+    rhr_by_day = values_by_day(recovery, "resting_hr", fields)
     recovery_days = set()
     for stamp, row in recovery:
         recovery_days.add(stamp[:10])
         data = row.get("entryData")
-        value = numeric(data.get("Balance")) if isinstance(data, dict) else None
+        if not isinstance(data, dict):
+            continue
+        day = stamp[:10]
+        value = numeric(data.get("Balance"))
         if value is not None and 0 <= value <= 1:
-            day = stamp[:10]
             balance[day].append(value)
             if "05:00" <= stamp[11:16] < "10:00":
                 morning.setdefault(day, value)
+        state = numeric(data.get("StressState"))
+        if state in (1, 2, 3, 4):
+            stress_states[day].append(int(state))
 
     snapshots = []
     for day in days:
@@ -122,9 +141,24 @@ def aurora_week(first, selected, today, workouts, sleep, recovery, intervals, fi
         if resource is None and balance[key]:
             resource = mean(balance[key])
             label = "日均身体资源"
+        stages = []
+        stage_sum = sum(sum(stage_minutes[k][key]) for k in ("deep", "light", "rem"))
+        if stage_sum > 0:
+            for k, name in (("deep", "深睡"), ("light", "浅睡"), ("rem", "REM")):
+                mins = round(sum(stage_minutes[k][key]))
+                if mins > 0:
+                    stages.append({"key": k, "label": name, "minutes": mins, "pct": round(mins / stage_sum * 100)})
+        day_stress = stress_states[key]
+        stress_pct = round(day_stress.count(4) / len(day_stress) * 100) if day_stress else None
         snapshots.append({
             "date": day, "n": totals["n"], "covered": covered,
             "future": day > today, "picked": day == selected, "sleep": sleep_hours,
+            "sleep_breakdown": sleep_day_breakdown(sessions, key, digits=1),
+            "sleep_quality": round(mean(sleep_quality[key])) if sleep_quality[key] else None,
+            "sleep_stages": stages,
+            "hrv": round(median(hrv_by_day[key]), 1) if hrv_by_day.get(key) else None,
+            "resting_hr": round(median(rhr_by_day[key])) if rhr_by_day.get(key) else None,
+            "stress_pct": stress_pct,
             "resource": round(resource * 100) if resource is not None else None,
             "sleep_recorded": key in sleep_days, "recovery_recorded": key in recovery_days,
             "resource_label": label, "km": totals["km"], "minutes": totals["minutes"], "tss": totals["tss"],

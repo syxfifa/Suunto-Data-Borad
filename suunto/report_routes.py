@@ -152,6 +152,7 @@ def report_router(store, config, dashboard, mcp_state, retry_after, account_has_
                     else midnight(review_end + timedelta(days=2))),
             records(store, "recovery", midnight(review_start), query_end),
             intervals, preferences.get("wellness_fields", {}),
+            preferences.get("sleep_stage_unit", "seconds"),
         )
         day = today.date()
         week_start = day - timedelta(days=day.weekday())
@@ -231,6 +232,8 @@ def report_router(store, config, dashboard, mcp_state, retry_after, account_has_
                      "weekly_goal": preferences.get("weekly_km"), "review_days": snapshots,
                      "selected": selected, "week_from": review_start,
                      "week_to": review_end, "review_charts": review_charts,
+                     "previous_day": chosen - timedelta(days=1) if chosen - timedelta(days=1) >= earliest else None,
+                     "next_day": chosen + timedelta(days=1) if chosen < today.date() else None,
                      "previous_week": chosen - timedelta(days=7) if chosen - timedelta(days=7) >= earliest else None,
                      "next_week": min(today.date(), chosen + timedelta(days=7)) if review_end < today.date() else None},
             headers=HOME_HEADERS, status_code=422 if date_error else 200,

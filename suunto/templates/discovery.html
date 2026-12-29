@@ -8,12 +8,15 @@
 {{ '检查异常' if source.problem == 2 else '有待修复日期' if source.problem else '已检查' if source.checked_at else '待更新' }}
 {%- endmacro %}
 {% block content %}
-<div class="page-heading">
-  <h1>睡眠与训练</h1>
-  <p class="meta">最近成功同步 {% if last_sync %}<time datetime="{{ last_sync }}">{{ last_sync[:16]|replace('T', ' ') }}</time> · 北京时间{% else %}—{% endif %}</p>
+<div class="page-heading hud-hero">
+  <div class="hud-title-group">
+    <h1>睡眠与训练</h1>
+    <span class="hud-subtitle" aria-hidden="true">SLEEP &amp; TRAINING TELEMETRY // ATHLETE HUB</span>
+  </div>
+  <p class="meta hud-sync-stamp">最近成功同步 {% if last_sync %}<time datetime="{{ last_sync }}">{{ last_sync[:16]|replace('T', ' ') }}</time> · 北京时间{% else %}—{% endif %}</p>
 </div>
 {% if needs_connection %}
-<section id="home-connection" aria-labelledby="home-connection-title">
+<section id="home-connection" class="hud-panel" aria-labelledby="home-connection-title">
   <h2 id="home-connection-title">{{ '重新连接 Suunto' if returning_user else '连接 Suunto，开始同步' }}</h2>
   <p>{{ '连接原 Suunto 账号后，可以继续同步。已有记录仍可查看。' if existing_data else '登录 Suunto 后，看板会自动读取你的训练、睡眠和日常活动。' }}</p>
   {% if existing_data %}
@@ -24,53 +27,133 @@
 </section>
 {% elif sync_warning %}<p class="notice" role="status">{{ sync_warning }} <a href="/settings#sync">查看同步状态</a></p>{% endif %}
 
-{% if not needs_connection or existing_data %}
-<details class="home-freshness">
-  <summary>数据更新 · 运动{{ source_state(freshness[0]) }} · 睡眠{{ source_state(freshness[1]) }}</summary>
-  <ul>
-    {% for source in freshness %}
-    <li>
-      <a href="/settings?source={{ source.name }}#source-status-{{ source.name }}">{{ source.label }} · {{ source_state(source) }}</a>
-      <small>最近查询成功 {% if source.checked_at %}<time datetime="{{ source.checked_at }}">{{ source.checked_at[:16]|replace('T', ' ') }}</time>{% else %}尚未确认{% endif %}</small>
-      <small>{{ '最近路线日期' if source.name == 'routes' else '最近记录日期' }} {% if source.latest %}<time datetime="{{ source.latest }}">{{ source.latest[:10] }}</time>{% else %}暂无日期{% endif %}</small>
-    </li>
-    {% endfor %}
-  </ul>
-  <p class="meta">查询时间与记录日期均为北京时间。</p>
-</details>
-{% endif %}
-
 <div class="aurora-review" id="aurora-review">
-  <div class="section-heading review-date">
-    <h2>复盘日期 <time datetime="{{ chosen_day }}">{{ chosen_day }}</time></h2>
-    {% if chosen_day != today %}<a href="/?{{ review_query }}#aurora-review">回到今天</a>{% endif %}
+  <div class="hud-status-bar">
+    {% if not needs_connection or existing_data %}
+    <details class="home-freshness">
+      <summary><span class="status-dot{% if freshness[0].problem or freshness[1].problem %} warn{% endif %}" aria-hidden="true"></span>数据更新 · 运动{{ source_state(freshness[0]) }} · 睡眠{{ source_state(freshness[1]) }}</summary>
+      <ul>
+        {% for source in freshness %}
+        <li>
+          <a href="/settings?source={{ source.name }}#source-status-{{ source.name }}">{{ source.label }} · {{ source_state(source) }}</a>
+          <small>最近查询成功 {% if source.checked_at %}<time datetime="{{ source.checked_at }}">{{ source.checked_at[:16]|replace('T', ' ') }}</time>{% else %}尚未确认{% endif %}</small>
+          <small>{{ '最近路线日期' if source.name == 'routes' else '最近记录日期' }} {% if source.latest %}<time datetime="{{ source.latest }}">{{ source.latest[:10] }}</time>{% else %}暂无日期{% endif %}</small>
+        </li>
+        {% endfor %}
+      </ul>
+      <p class="meta">查询时间与记录日期均为北京时间。</p>
+    </details>
+    {% endif %}
+
+    <div class="review-date hud-date-capsule">
+      <h2>复盘日期 <time datetime="{{ chosen_day }}">{{ chosen_day }}</time></h2>
+      <div class="hud-date-nav">
+        {% if previous_day %}<a class="hud-step" href="/?day={{ previous_day }}&amp;{{ review_query }}#aurora-review" aria-label="前一天 {{ previous_day }}">&lsaquo;</a>{% endif %}
+        <span class="hud-date-code" aria-hidden="true">{{ chosen_day }}</span>
+        {% if next_day %}<a class="hud-step" href="/?day={{ next_day }}&amp;{{ review_query }}#aurora-review" aria-label="后一天 {{ next_day }}">&rsaquo;</a>{% endif %}
+        {% if chosen_day != today %}<a class="hud-today-link" href="/?{{ review_query }}#aurora-review">回到今天</a>{% endif %}
+      </div>
+    </div>
+
+    <div class="hud-sys-badges" aria-hidden="true">
+      <span class="hud-chip{% if sync_warning %} warn{% elif not needs_connection %} ok{% endif %}">
+        {{ 'AUTH REQ' if needs_connection else 'SYNC WARN' if sync_warning else 'SYS: OK' }}
+      </span>
+    </div>
   </div>
+
   <div class="aurora-pair aurora-snapshot">
-    <section class="aurora-recovery" aria-labelledby="aurora-recovery-title">
-      <div class="section-heading">
-        <h2 id="aurora-recovery-title">昨夜与晨间</h2>
-        <a href="{{ sleep_review_link }}">看睡眠与训练复盘</a>
+    <section class="aurora-recovery hud-panel" aria-labelledby="aurora-recovery-title">
+      <div class="section-heading hud-card-header">
+        <h2 id="aurora-recovery-title">
+          <svg class="card-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14.5A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5z"/><path d="M16 5v3"/><path d="M14.5 6.5h3"/></svg>
+          昨夜与晨间
+        </h2>
+        <a class="hud-action-link" href="{{ sleep_review_link }}">看睡眠与训练复盘</a>
       </div>
       <div class="aurora-ring-layout">
-        <div class="aurora-ring" style="--pct: {{ selected.resource|default(0, true) }}%">
-          <div><strong>{{ amount(selected.resource) }}{% if selected.resource is not none %}<span>%</span>{% endif %}</strong>
-            <small>{{ selected.resource_label if selected.resource is not none else '身体资源' }}</small></div>
+        <div class="aurora-ring-wrap">
+          <div class="aurora-ring" style="--pct: {{ selected.resource|default(0, true) }}%">
+            <div>
+              <small class="ring-kicker">{{ selected.resource_label if selected.resource is not none else '身体资源' }}</small>
+              <strong>{{ amount(selected.resource) }}{% if selected.resource is not none %}<span>%</span>{% endif %}</strong>
+              {% if selected.resource is not none %}<small class="ring-scale">{{ amount(selected.resource) }} / 100</small>{% endif %}
+            </div>
+          </div>
+          {% if selected.hrv is not none or selected.resting_hr is not none %}
+          <div class="hud-bio-pills">
+            {% if selected.hrv is not none %}<span class="hud-bio-pill">HRV: {{ amount(selected.hrv) }} ms</span>{% endif %}
+            {% if selected.resting_hr is not none %}<span class="hud-bio-pill">静息心率: {{ selected.resting_hr }} bpm</span>{% endif %}
+          </div>
+          {% endif %}
         </div>
-        <dl><div><dt>睡眠时长</dt><dd>{% if selected.sleep is not none %}{{ amount(selected.sleep) }} <small>小时</small>{% else %}—{% endif %}</dd></div></dl>
+        <div class="hud-sleep-col">
+          <dl class="hud-sleep-primary">
+            <div>
+              <dt>睡眠时长</dt>
+              <dd class="hud-val-cyan">{% if selected.sleep is not none %}{{ amount(selected.sleep) }} <small>小时</small>{% else %}—{% endif %}</dd>
+            </div>
+          </dl>
+          {% if selected.sleep_breakdown %}<p class="meta hud-breakdown">{{ selected.sleep_breakdown }}</p>{% endif %}
+          {% if selected.sleep_quality is not none or selected.stress_pct is not none %}
+          <dl class="hud-mini-stats">
+            {% if selected.sleep_quality is not none %}
+            <div class="hud-mini-tile">
+              <dt>睡眠质量</dt>
+              <dd class="hud-val-violet">{{ selected.sleep_quality }}</dd>
+            </div>
+            {% endif %}
+            {% if selected.stress_pct is not none %}
+            <div class="hud-mini-tile">
+              <dt>压力占比</dt>
+              <dd class="hud-val-amber">{{ selected.stress_pct }}<small>%</small></dd>
+            </div>
+            {% endif %}
+          </dl>
+          {% endif %}
+        </div>
       </div>
+      {% if selected.sleep_stages %}
+      <div class="hud-stages">
+        <div class="hud-stages-head">
+          <span>睡眠阶段分解</span>
+          <span class="meta">{% for st in selected.sleep_stages %}{{ st.label }} {{ st.minutes }} 分钟{% if not loop.last %} · {% endif %}{% endfor %}</span>
+        </div>
+        <div class="hud-stage-bar" role="img" aria-label="睡眠阶段比例">
+          {% for st in selected.sleep_stages %}
+          <span class="stage-seg stage-{{ st.key }}" style="flex-grow: {{ st.minutes }}" title="{{ st.label }} {{ st.minutes }} 分钟（{{ st.pct }}%）">{{ st.pct }}%</span>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
       {{ data_notice(selected.notices.sleep) }}
       {{ data_notice(selected.notices.recovery) }}
     </section>
-    <section class="aurora-training" aria-labelledby="aurora-training-title">
-      <div class="section-heading">
-        <h2 id="aurora-training-title">当日训练</h2>
-        {% if selected.n %}<a href="{{ selected_link }}">查看当天 {{ selected.n }} 次活动</a>{% endif %}
+
+    <section class="aurora-training hud-panel" aria-labelledby="aurora-training-title">
+      <div class="section-heading hud-card-header">
+        <h2 id="aurora-training-title">
+          <svg class="card-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="14" cy="5" r="2"/><path d="M11 20l1.5-5-2.5-2 2.5-3.5 2.5 2 3.5.5"/><path d="M7 15.5l2.5-2"/></svg>
+          当日训练
+        </h2>
+        {% if selected.n %}<a class="hud-action-link" href="{{ selected_link }}">查看当天 {{ selected.n }} 次活动</a>{% endif %}
       </div>
-      <dl class="metrics aurora-metrics">
-        {% for name, value, unit in [('距离', selected.km, 'km'), ('时长', selected.minutes, '分钟'), ('训练负荷', selected.tss, 'TSS')] %}
-        <div><dt>{{ name }}</dt><dd>{% if value is not none %}{{ amount(value) }} <small>{{ unit }}</small>
-          {% elif selected.n %}<small>活动缺少{{ ' TSS' if unit == 'TSS' else name }}</small>
-          {% else %}<small>当天同步待确认</small>{% endif %}</dd></div>
+      <dl class="metrics aurora-metrics hud-training-tiles">
+        {% for name, value, unit, tone, cap in [
+          ('距离', selected.km, 'km', 'emerald', 20),
+          ('时长', selected.minutes, '分钟', 'sky', 120),
+          ('训练负荷', selected.tss, 'TSS', 'amber', 150),
+        ] %}
+        {% set fill_pct = ([((value / cap) * 100)|round|int, 100]|min) if (value is not none and value > 0) else 0 %}
+        <div class="hud-tile hud-tone-{{ tone }}">
+          <div class="hud-tile-body">
+            <dt>{{ name }}</dt>
+            <dd>{% if value is not none %}{{ amount(value) }} <small>{{ unit }}</small>
+              {% elif selected.n %}<small class="hud-missing">活动缺少{{ ' TSS' if unit == 'TSS' else name }}</small>
+              {% else %}<small class="hud-missing">当天同步待确认</small>{% endif %}</dd>
+          </div>
+          <div class="hud-vmeter" aria-hidden="true"><span style="height: {{ fill_pct }}%"></span></div>
+        </div>
         {% endfor %}
       </dl>
       <p class="meta">{% if selected_cutoff %}今日统计截至 {{ selected_cutoff }} · {% endif %}
@@ -79,28 +162,46 @@
       {% if selected.confirmed_until and not selected.covered %} · 最近确认至 {{ selected.confirmed_until[:16]|replace('T', ' ') }}{% endif %}</p>
       {% if selected.notices.workouts and selected.notices.workouts[1] %}{{ data_notice(selected.notices.workouts) }}{% endif %}
       {% if selected_activities %}
-      <ul class="review-activities">
+      <ul class="review-activities hud-activity-strip">
         {% for name, clock, href in selected_activities %}<li><time>{{ clock }}</time> <a href="{{ href }}">{{ name }}</a></li>{% endfor %}
       </ul>
       {% endif %}
     </section>
   </div>
+
 {% if not needs_connection or existing_data %}
-<section class="home-week" aria-labelledby="home-week-title">
-  <div class="section-heading">
-    <h2 id="home-week-title">本周训练</h2>
-    <a href="{{ period_links[0][1] }}">查看本周汇总</a>
+<section class="home-week hud-panel" aria-labelledby="home-week-title">
+  <div class="section-heading hud-card-header">
+    <h2 id="home-week-title">
+      <svg class="card-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 20v-7"/><path d="M10 20V8"/><path d="M15 20v-10"/><path d="M20 20V5"/></svg>
+      本周训练
+    </h2>
+    <a class="hud-action-link" href="{{ period_links[0][1] }}">查看本周汇总</a>
   </div>
-  <p class="week-totals">{% if week.km is not none %}<strong>{{ amount(week.km) }}</strong> km{% else %}距离暂无完整数据{% endif %}
-    · {% if week.n is not none %}<strong>{{ week.n }}</strong> 次活动{% else %}活动数待确认{% endif %}
-    {% if not week.covered and week.n %}<small>本地小计</small>{% endif %}</p>
-  {% if week.delta %}
-  <p class="meta">较上周同期{% if week.delta.km is not none %} {{ '%+.2f'|format(week.delta.km) }} km ·{% endif %}
-    {{ '%+d'|format(week.delta.n) }} 次（两周均截至周{{ '一二三四五六日'[week.delta.at.weekday()] }} {{ week.delta.at.strftime('%H:%M') }}）</p>
-  {% else %}<p class="meta">两周同期的同步覆盖齐全后显示差值。</p>{% endif %}
+  <div class="hud-week-body">
+    <div class="hud-week-stats">
+      <p class="week-totals">
+        <span class="hud-week-km">{% if week.km is not none %}<strong>{{ amount(week.km) }}</strong> km{% else %}距离暂无完整数据{% endif %}</span>
+        <span class="hud-week-sep" aria-hidden="true">·</span>
+        <span class="hud-week-count">{% if week.n is not none %}<strong>{{ week.n }}</strong> 次活动{% else %}活动数待确认{% endif %}</span>
+        {% if not week.covered and week.n %}<small class="hud-chip">本地小计</small>{% endif %}
+      </p>
+      {% if week.delta %}
+      <p class="meta hud-delta-pill">较上周同期{% if week.delta.km is not none %} {{ '%+.2f'|format(week.delta.km) }} km ·{% endif %}
+        {{ '%+d'|format(week.delta.n) }} 次（两周均截至周{{ '一二三四五六日'[week.delta.at.weekday()] }} {{ week.delta.at.strftime('%H:%M') }}）</p>
+      {% else %}<p class="meta">两周同期的同步覆盖齐全后显示差值。</p>{% endif %}
+    </div>
+    {% if weekly_goal and week.km is not none %}
+    {% set goal_pct = [((week.km / weekly_goal) * 100)|round|int, 100]|min %}
+    <div class="hud-goal-ring" style="--pct: {{ goal_pct }}%" aria-label="本周距离目标完成 {{ goal_pct }}%">
+      <span>{{ goal_pct }}%</span>
+    </div>
+    {% endif %}
+  </div>
 </section>
 {% endif %}
-  <section class="aurora-calendar" aria-labelledby="review-calendar">
+
+  <section class="aurora-calendar hud-calendar-strip" aria-labelledby="review-calendar">
     <div class="section-heading">
       <h2 id="review-calendar">选择对照日期</h2>
       <nav class="week-nav" aria-label="切换对照周">
@@ -129,10 +230,11 @@
       {% if date_error %}<p class="notice" id="calendar-error" role="alert">请输入有效的历史日期（YYYY-MM-DD），最晚可选今天。</p>{% endif %}
     </form>
   </section>
+
   <div class="aurora-pair aurora-charts">
     {% for pair in review_charts %}
-    <section class="chart-panel aurora-chart" aria-labelledby="review-chart-{{ loop.index }}">
-      <div class="section-heading">
+    <section class="chart-panel aurora-chart hud-panel" aria-labelledby="review-chart-{{ loop.index }}">
+      <div class="section-heading hud-card-header">
         <h2 id="review-chart-{{ loop.index }}">{{ '一周恢复' if loop.first else '一周训练' }}</h2>
         {% if request.query_params.get('chart_view') != 'table' %}<select class="chart-metric" aria-label="{{ '恢复图表指标' if loop.first else '训练图表指标' }}" hidden>
           {% for series in pair %}<option value="{{ loop.index0 }}">{{ series.title }}</option>{% endfor %}
@@ -146,14 +248,14 @@
 </div>
 {% if request.query_params.get('chart_view') != 'table' %}
 <script src="/static/chart.umd.min.js" defer></script>
-<script src="/static/charts.js?v=1.0.32" defer></script>
+<script src="/static/charts.js?v=1.0.40" defer></script>
 {% else %}
 <p class="meta">当前为数据表视图。 <a href="{{ request.url.path }}?{{ request.query_params.items()|rejectattr('0', 'equalto', 'chart_view')|list|urlencode }}">返回图表</a></p>
 {% endif %}
-<section id="overview-summary">
-  <div class="section-heading">
+<section id="overview-summary" class="hud-panel">
+  <div class="section-heading hud-card-header">
     <h2>活动汇总 · {{ period_label }}</h2>
-    <a href="{{ summary_link }}">查看{{ {'week': '本周', 'month': '本月', '7': '这 7 天', '28': '这 28 天'}[overview] }}的训练趋势</a>
+    <a class="hud-action-link" href="{{ summary_link }}">查看{{ {'week': '本周', 'month': '本月', '7': '这 7 天', '28': '这 28 天'}[overview] }}的训练趋势</a>
   </div>
   {{ date_links(period_links, "活动汇总时间范围") }}
   <p class="meta">{{ period_start }} 至 {{ period_end[:16]|replace('T', ' ') }} · 北京时间</p>

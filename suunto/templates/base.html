@@ -4,28 +4,79 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{ title or '首页' }} · Suunto Data Borad</title>
-  <link rel="stylesheet" href="/static/dashboard.css?v=1.0.32">
+  <link rel="stylesheet" href="/static/dashboard.css?v=1.0.40">
 </head>
 <body>
   <a class="skip-link" href="#main-content">跳到主内容</a>
-  <header class="site-header">
-    <a class="brand" href="/" aria-label="Suunto Data Borad"><strong>Suunto</strong><span>Data Borad</span></a>
-    <nav aria-label="主导航">
-      {% set current = request.url.path %}
-      {% set aliases = {'/workout': '/activities', '/sync-status': '/settings', '/sync': '/settings',
-                       '/oauth/start': '/settings', '/oauth/callback': '/settings', '/backfill': '/settings',
-                       '/maintenance': '/settings', '/export': '/settings', '/settings/amap/test': '/settings'} %}
-      {% for href, label in [('/', '概览'), ('/training', '训练趋势'), ('/activities', '运动活动'),
-        ('/compare', '运动对比'), ('/sleep-recovery', '睡眠与恢复'), ('/daily-activity', '日常活动'),
-        ('/routes', '保存路线'), ('/settings', '设置')] %}
-      {% if current == '/compare' and href == '/activities' %}
-      <a class="nav-activities-mobile" href="{{ href }}" aria-current="true">{{ label }}</a>
-      {% endif %}
-      <a href="{{ href }}"{% if href == '/compare' or (current == '/compare' and href == '/activities') %} class="nav-desktop-link"{% endif %}
-         {% if aliases.get(current, current) == href %}aria-current="page"{% endif %}>{{ label }}</a>
-      {% endfor %}
-    </nav>
-  </header>
-  <main id="main-content" tabindex="-1">{% block content %}{% endblock %}</main>
+  <div class="app-shell">
+    <header class="site-header">
+      <div class="sidebar-top">
+        <a class="brand" href="/" aria-label="Suunto Data Borad">
+          <span class="brand-emblem" aria-hidden="true">
+            <svg viewBox="0 0 32 32" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="16" cy="16" r="12.5" opacity=".45"/>
+              <circle cx="16" cy="16" r="9.5"/>
+              <polygon points="16,9 19.2,16 16,23 12.8,16" fill="currentColor" fill-opacity=".22"/>
+              <circle cx="16" cy="16" r="1.6" fill="currentColor"/>
+            </svg>
+          </span>
+          <span class="brand-text">
+            <strong>SUUNTO</strong>
+            <span>Data Borad</span>
+          </span>
+        </a>
+        <p class="sidebar-meta" aria-hidden="true">TZ: ASIA/SHANGHAI</p>
+      </div>
+      <nav aria-label="主导航">
+        {% set current = request.url.path %}
+        {% set aliases = {'/workout': '/activities', '/sync-status': '/settings', '/sync': '/settings',
+                         '/oauth/start': '/settings', '/oauth/callback': '/settings', '/backfill': '/settings',
+                         '/maintenance': '/settings', '/export': '/settings', '/settings/amap/test': '/settings'} %}
+        {% set nav_items = [
+          ('/', '概览', 'OVERVIEW', 'home'),
+          ('/training', '训练趋势', 'TRENDS', 'trends'),
+          ('/activities', '运动活动', 'ACTIVITIES', 'activities'),
+          ('/compare', '运动对比', 'COMPARISON', 'compare'),
+          ('/sleep-recovery', '睡眠与恢复', 'RECOVERY', 'sleep'),
+          ('/daily-activity', '日常活动', 'DAILY ACTIVITY', 'daily'),
+          ('/routes', '保存路线', 'ROUTES', 'routes'),
+          ('/settings', '设置', 'SYSTEM SETTINGS', 'settings'),
+        ] %}
+        {% macro nav_icon(kind) -%}
+        <svg class="nav-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          {% if kind == 'home' %}<path d="M3 10.5L12 3l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/><path d="M10 20v-5.5h4V20"/>
+          {% elif kind == 'trends' %}<path d="M4 19h16"/><path d="M5 15l4.5-4.5 3.5 3 6-7"/><path d="M16 6.5h3v3"/>
+          {% elif kind == 'activities' %}<path d="M6.5 9v6"/><path d="M17.5 9v6"/><path d="M4 10.5v3"/><path d="M20 10.5v3"/><path d="M6.5 12h11"/>
+          {% elif kind == 'compare' %}<path d="M5 20v-7"/><path d="M10 20V8"/><path d="M15 20v-10"/><path d="M20 20V5"/>
+          {% elif kind == 'sleep' %}<path d="M19 14.5A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5z"/><path d="M16 5v3"/><path d="M14.5 6.5h3"/>
+          {% elif kind == 'daily' %}<circle cx="13" cy="5.5" r="2"/><path d="M11 20l1.5-5-2.5-2 2.5-3.5 2.5 2 3 .5"/><path d="M7.5 15l2-1.5"/>
+          {% elif kind == 'routes' %}<path d="M12 21s6-5.2 6-10.5a6 6 0 1 0-12 0C6 15.8 12 21 12 21z"/><circle cx="12" cy="10.5" r="2.2"/>
+          {% else %}<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3h.1a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8v.1a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/>
+          {% endif %}
+        </svg>
+        {%- endmacro %}
+        {% for href, label, sub, icon in nav_items %}
+        {% set is_active = aliases.get(current, current) == href %}
+        {% if current == '/compare' and href == '/activities' %}
+        <a class="nav-activities-mobile" href="{{ href }}" aria-current="true">
+          {{ nav_icon(icon) }}
+          <span class="nav-copy"><span class="nav-label">{{ label }}</span><small class="nav-sub">{{ sub }}</small></span>
+        </a>
+        {% endif %}
+        <a href="{{ href }}"{% if href == '/compare' or (current == '/compare' and href == '/activities') %} class="nav-desktop-link"{% endif %}
+           {% if is_active %}aria-current="page"{% endif %}>
+          {{ nav_icon(icon) }}
+          <span class="nav-copy"><span class="nav-label">{{ label }}</span><small class="nav-sub">{{ sub }}</small></span>
+          {% if is_active and href == '/' %}<span class="nav-live" aria-hidden="true">LIVE</span>{% endif %}
+        </a>
+        {% endfor %}
+      </nav>
+      <div class="sidebar-footer" aria-hidden="true">
+        <span>SUUNTO TELEMETRY HUB</span>
+        <span>LOCAL SQLITE</span>
+      </div>
+    </header>
+    <main id="main-content" tabindex="-1">{% block content %}{% endblock %}</main>
+  </div>
 </body>
 </html>

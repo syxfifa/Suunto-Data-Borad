@@ -1,8 +1,8 @@
 # Suunto Data Borad
 
-Suunto Data Borad 是运行在 NAS、PVE 或 Linux 主机上的自托管运动看板。它通过官方 Suunto MCP 只读同步活动、睡眠、恢复、日常活动和保存路线，并把已读取的记录存入本地 SQLite。网页采用「冰川晨雾」主题，适配手机、平板和桌面。
+Suunto Data Borad 是运行在 NAS、PVE 或 Linux 主机上的自托管运动看板。它通过官方 Suunto MCP 只读同步活动、睡眠、恢复、日常活动和保存路线，并把已读取的记录存入本地 SQLite。网页采用「深空遥测」暗色 HUD 主题，适配手机、平板和桌面。
 
-当前版本 **V1.0.39** · 默认端口 **7383** · 时区 **北京时间（Asia/Shanghai）**
+当前版本 **V1.0.40** · 默认端口 **7383** · 时区 **北京时间（Asia/Shanghai）**
 
 ## 在 NAS 上部署
 
@@ -117,7 +117,7 @@ docker compose pull app
 docker compose up -d
 ```
 
-在 **设置 → 维护** 核对版本。想固定版本，可把 Compose 的 `image` 改为 `jjsyx123/suunto-data-borad:1.0.39` 后再执行更新命令。旧部署若使用命名卷或其他挂载路径，先从原部署备份，再在新目录恢复。旧的双服务版切换为单服务后，可在确认当前 Compose 项目时使用 `docker compose up -d --remove-orphans` 清理旧的初始化容器。回滚到 V1.0.15 或更早版本时，请用目标旧版镜像恢复升级前的归档，再启动应用。
+在 **设置 → 维护** 核对版本。想固定版本，可把 Compose 的 `image` 改为 `jjsyx123/suunto-data-borad:1.0.40` 后再执行更新命令。旧部署若使用命名卷或其他挂载路径，先从原部署备份，再在新目录恢复。旧的双服务版切换为单服务后，可在确认当前 Compose 项目时使用 `docker compose up -d --remove-orphans` 清理旧的初始化容器。回滚到 V1.0.15 或更早版本时，请用目标旧版镜像恢复升级前的归档，再启动应用。
 
 | 现象 | 怎么排查 |
 | --- | --- |

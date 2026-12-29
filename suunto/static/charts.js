@@ -6,11 +6,12 @@ const grid = themeColor("--line");
 
 function auroraFill({chart, dataIndex}, selected) {
   const area = chart.chartArea;
-  const top = dataIndex === selected ? colors[1] : colors[0];
+  const active = dataIndex === selected;
+  const top = active ? colors[1] : colors[0];
   if (!area) return top;
   const fill = chart.ctx.createLinearGradient(0, area.top, 0, area.bottom);
   fill.addColorStop(0, top);
-  fill.addColorStop(1, themeColor("--chart-fade"));
+  fill.addColorStop(1, themeColor(active ? "--chart-selected-fade" : "--chart-fade"));
   return fill;
 }
 
@@ -73,7 +74,16 @@ function renderChart(canvas, series) {
         const link = series.links?.[bars[0]?.index];
         if (link) location.assign(link);
       },
-      plugins: {legend: {display: datasets.length > 1, labels: {boxWidth: 12}}},
+      plugins: {
+        legend: {display: datasets.length > 1, labels: {boxWidth: 12, color: axis}},
+        tooltip: {
+          backgroundColor: "rgba(8, 17, 27, 0.96)",
+          borderColor: "rgba(56, 217, 245, 0.45)",
+          borderWidth: 1,
+          titleColor: "#edf6fc",
+          bodyColor: "#b8d3e4",
+        },
+      },
       scales: {
         x: {stacked: Boolean(series.stacked), grid: {display: false}, ticks: {color: axis, maxTicksLimit: 8, maxRotation: 0}},
         y: {

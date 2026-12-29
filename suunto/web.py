@@ -488,44 +488,44 @@ def create_app(data_dir=None, *, client=None):
 
     def sync_redirect(job, *, history=False):
         result = "started" if job else "busy"
-        section = "&diagnostics=true#backfill" if history else "#sync"
+        section = "#sync-history" if history else "#sync"
         return RedirectResponse(f"/settings?job={result}{section}", status_code=303, headers=NO_CACHE)
 
+    @app.post("/sync/history")
     @app.post("/backfill")
-    async def backfill(request: Request, mode: Annotated[str, Form()] = "",
-                       start: Annotated[str, Form()] = "", end: Annotated[str, Form()] = ""):
+    async def sync_history(request: Request, mode: Annotated[str, Form()] = "",
+                           start: Annotated[str, Form()] = "", end: Annotated[str, Form()] = ""):
         if mode == "pause":
             store.dequeue("backfill")
             if task_name == "backfill" and task and not task.done():
                 sync.pause_history.set()
-            return RedirectResponse("/settings?job=pause&diagnostics=true#backfill", status_code=303, headers=NO_CACHE)
+            return RedirectResponse("/settings?job=pause#sync-history", status_code=303, headers=NO_CACHE)
         pending = bool(store.query("SELECT 1 FROM backfill WHERE next_at<end_at LIMIT 1"))
         if mode == "resume":
             if not pending:
-                return settings_page(request, diagnostics=True, message="当前没有待继续的历史补采。")
+                return settings_page(request, message="当前没有待继续的历史同步。")
             if not store.queued().get("backfill"):
                 store.enqueue("backfill", "backfill")
                 wake.set()
             return sync_redirect(True, history=True)
-        if pending and mode != "replace":
-            return settings_page(request, diagnostics=True, message="已有未完成的历史补采，请继续或明确替换。")
         today = datetime.now(TZ).date()
         try:
             if mode in ("90", "365"):
                 first, last = today - timedelta(days=int(mode) - 1), today
             elif mode in ("custom", "replace"):
-                first, last = date.fromisoformat(start.strip()), date.fromisoformat(end.strip())
+                first = date.fromisoformat(start.strip())
+                last = date.fromisoformat(end.strip()) if end.strip() else today
             else:
                 raise ValueError
             if not first <= last <= today:
                 raise ValueError
         except ValueError:
-            return settings_page(request, diagnostics=True, message="请输入有效的补采范围，结束日期不能晚于今天。")
+            return settings_page(request, message="请输入有效的历史同步日期，不能晚于今天。")
         begin = datetime.combine(first, clock_time.min, TZ)
         finish = min(datetime.now(TZ).replace(microsecond=0),
                      datetime.combine(last + timedelta(days=1), clock_time.min, TZ))
         if begin >= finish:
-            return settings_page(request, diagnostics=True, message="所选时间范围尚无可查询时段。")
+            return settings_page(request, message="所选时间范围尚无可查询时段。")
         if task_name == "backfill" and task and not task.done():
             return sync_redirect(False, history=True)
         store.prepare_backfill((source for source, (_, chunk) in SOURCES.items() if chunk is not None),
@@ -580,6 +580,7 @@ def create_app(data_dir=None, *, client=None):
         for row in status["backfill"]:
             duration = datetime.fromisoformat(row["end_at"]) - datetime.fromisoformat(row["next_at"])
             row["remaining"] = max(0, ceil(duration / SOURCES[row["source"]][1]))
+        status["backfill_remaining"] = sum(row["remaining"] for row in status["backfill"])
         retry_times = {}
         target_window = None
         requested_window = tuple(request.query_params.get(key) for key in ("source", "window_start", "window_end"))
@@ -618,8 +619,8 @@ def create_app(data_dir=None, *, client=None):
     @app.get("/settings")
     def settings(request: Request, saved: bool = False, authorized: bool = False, refresh_required: bool = False,
                  job: str = "", preferences_saved: bool = False, amap_saved: bool = False):
-        message = {"started": "任务已提交。", "busy": "已有同步任务运行中，请稍后重试。",
-                   "pause": "已请求暂停，当前请求结束后会保留补采进度。",
+        message = {"started": "同步任务已提交。", "busy": "已有同步任务运行中，请稍后重试。",
+                   "pause": "已请求暂停，当前请求结束后会保留历史同步进度。",
                    "window_missing": "这个窗口已处理或已移除，请刷新后查看。",
                    "window_auth": "请先连接 Suunto，再重试此窗口。",
                    "window_limited": "Suunto 正在限流，窗口暂不能重试。"}.get(job)

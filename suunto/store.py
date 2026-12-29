@@ -384,6 +384,10 @@ class Store:
         with self.connect() as db:
             db.execute("UPDATE backfill SET error=? WHERE source=?", (message, source))
 
+    def advance_backfill(self, source, next_at):
+        with self.connect() as db:
+            db.execute("UPDATE backfill SET next_at=min(end_at, ?), error=NULL WHERE source=?", (next_at, source))
+
     def detail_state(self, key, fingerprint, status, retry_at=None):
         with self.connect() as db:
             db.execute("INSERT OR REPLACE INTO workout_details VALUES (?, ?, ?, ?)",

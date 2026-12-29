@@ -534,19 +534,19 @@ class SyncTest(unittest.TestCase):
         fake.credential = lambda: {}
         with TestClient(create_app(self.store.path.parent, client=fake)) as browser:
             try:
-                result = browser.post("/backfill", data={"mode": "custom", "start": "2020-01-01", "end": "2020-02-01"},
+                result = browser.post("/sync/history", data={"mode": "custom", "start": "2020-01-01", "end": "2020-02-01"},
                                       follow_redirects=False)
                 self.assertEqual(result.status_code, 303)
-                self.assertEqual(result.headers["location"], "/settings?job=started&diagnostics=true#backfill")
+                self.assertEqual(result.headers["location"], "/settings?job=started#sync-history")
                 self.assertTrue(entered.wait(2))
                 status = browser.get("/api/status").json()
                 self.assertTrue(status["running"])
                 self.assertEqual(status["task"], "backfill")
                 self.assertEqual(browser.post("/api/sync").status_code, 409)
-                paused = browser.post("/backfill", data={"mode": "pause"}, follow_redirects=False)
-                diagnostics = browser.get(paused.headers["location"]).text
-                self.assertIn('id="sync-details" class="settings-details" open', diagnostics)
-                self.assertIn('href="#backfill">查看历史补采</a>', diagnostics)
+                paused = browser.post("/sync/history", data={"mode": "pause"}, follow_redirects=False)
+                settings_html = browser.get(paused.headers["location"]).text
+                self.assertIn('id="sync-history" class="settings-details" open', settings_html)
+                self.assertNotIn('id="backfill"', settings_html)
             finally:
                 finish_request.set()
             for _ in range(30):
@@ -556,4 +556,33 @@ class SyncTest(unittest.TestCase):
                 Event().wait(0.03)
             self.assertEqual(status["runs"][0]["status"], "paused")
             self.assertTrue(any(row["next_at"] < row["end_at"] for row in status["backfill"]))
-            self.assertIn("继续上次补采", browser.get(paused.headers["location"]).text)
+            self.assertIn("继续历史同步", browser.get(paused.headers["location"]).text)
+
+    def test_recovery_overlap_coverage_skip_and_cooldown_early_exit(self):
+        self.sync.run("test", stop=self.stop)
+        self.mcp.calls.clear()
+        next_stop = self.stop + timedelta(minutes=30)
+        self.sync.run("test", stop=next_stop)
+        recovery_calls = [args for name, args in self.mcp.calls if name == "get_recovery_summary"]
+        self.assertEqual(len(recovery_calls), 1)
+        self.assertEqual(recovery_calls[0]["startDate"], (self.stop - timedelta(hours=12)).isoformat())
+
+        # History sync skips already-covered ranges without redundant MCP calls.
+        begin = datetime(2020, 1, 1, tzinfo=TZ)
+        middle = begin + timedelta(days=1)
+        end = begin + timedelta(days=2)
+        run = self.store.start("fixture", end.isoformat())
+        self.store.commit(run, "recovery", [], interval=(begin.isoformat(), middle.isoformat()))
+        self.mcp.calls.clear()
+        self.store.prepare_backfill(["recovery"], begin.isoformat(), end.isoformat())
+        self.assertEqual(self.sync.run("backfill")["status"], "ok")
+        self.assertEqual([(args["startDate"], args["endDate"]) for name, args in self.mcp.calls if name == "get_recovery_summary"],
+                         [(middle.isoformat(), end.isoformat())])
+
+        # Active 429 cooldown stops the pass cleanly without recording failure windows for remaining sources.
+        self.mcp.calls.clear()
+        self.mcp.cooldown = monotonic() + 60
+        before_windows = len(self.store.status()["window_failures"])
+        self.assertEqual(self.sync.run("test", stop=next_stop + timedelta(minutes=30))["status"], "ok")
+        self.assertEqual(self.mcp.calls, [])
+        self.assertEqual(len(self.store.status()["window_failures"]), before_windows)

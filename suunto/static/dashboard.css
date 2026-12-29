@@ -148,7 +148,7 @@ a:hover { color: var(--accent-hover); }
     display: block;
     margin: .55rem 0 0;
     font-family: var(--mono);
-    font-size: .7rem;
+    font-size: .75rem;
     letter-spacing: .05em;
     color: var(--muted);
   }
@@ -163,8 +163,8 @@ a:hover { color: var(--accent-hover); }
   .site-header nav a .nav-sub {
     display: block;
     font-family: var(--mono);
-    font-size: .7rem;
-    letter-spacing: .05em;
+    font-size: .75rem;
+    letter-spacing: .04em;
     color: var(--muted);
     margin-top: .12rem;
   }
@@ -177,7 +177,7 @@ a:hover { color: var(--accent-hover); }
     padding: .12rem .42rem;
     border-radius: 999px;
     font-family: var(--mono);
-    font-size: .7rem;
+    font-size: .75rem;
     font-weight: 700;
     letter-spacing: .05em;
     color: var(--emerald);
@@ -198,8 +198,8 @@ a:hover { color: var(--accent-hover); }
     padding: .85rem .35rem 0;
     border-top: 1px solid var(--line);
     font-family: var(--mono);
-    font-size: .7rem;
-    letter-spacing: .05em;
+    font-size: .75rem;
+    letter-spacing: .04em;
     color: var(--muted);
   }
 }
@@ -417,10 +417,10 @@ main > section, .aurora-recovery, .aurora-training, .home-week, .chart-panel, .h
   font-variant-numeric: tabular-nums;
 }
 .aurora-ring > div { position: relative; padding-inline: .4rem; }
-.aurora-ring .ring-kicker { display: block; color: var(--muted); font-size: .72rem; }
+.aurora-ring .ring-kicker { display: block; color: var(--muted); font-size: .75rem; }
 .aurora-ring strong { display: block; font-size: clamp(1.75rem, 3.2vw, 2.25rem); font-weight: 800; line-height: 1.08; color: var(--ink); margin-block: .1rem; }
 .aurora-ring strong span { font-size: .58em; color: var(--accent); margin-inline-start: .06rem; }
-.aurora-ring .ring-scale { display: block; font-family: var(--mono); color: var(--muted); font-size: .72rem; }
+.aurora-ring .ring-scale { display: block; font-family: var(--mono); color: var(--muted); font-size: .75rem; }
 
 .hud-bio-pills { display: flex; flex-wrap: wrap; justify-content: center; gap: .35rem; }
 .hud-bio-pill {

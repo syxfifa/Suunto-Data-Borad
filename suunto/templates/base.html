@@ -30,8 +30,9 @@
       <nav aria-label="主导航">
         {% set current = request.url.path %}
         {% set aliases = {'/workout': '/activities', '/sync-status': '/settings', '/sync': '/settings',
-                         '/oauth/start': '/settings', '/oauth/callback': '/settings', '/backfill': '/settings',
-                         '/maintenance': '/settings', '/export': '/settings', '/settings/amap/test': '/settings'} %}
+                         '/sync/history': '/settings', '/oauth/start': '/settings', '/oauth/callback': '/settings',
+                         '/backfill': '/settings', '/maintenance': '/settings', '/export': '/settings',
+                         '/settings/amap/test': '/settings'} %}
         {% set nav_items = [
           ('/', '概览', 'OVERVIEW', 'home'),
           ('/training', '训练趋势', 'TRENDS', 'trends'),

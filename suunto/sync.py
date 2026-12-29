@@ -10,17 +10,19 @@ from zoneinfo import ZoneInfo
 
 from .mcp import MCPError, NeedsAuthorization
 from .store import encode
+from .views import covers
 
 
 TZ = ZoneInfo("Asia/Shanghai")
 LOG = logging.getLogger(__name__)
 OVERLAP = timedelta(days=2)
+SOURCE_OVERLAPS = {"recovery": timedelta(hours=12)}
 REVIEW_AGES = (7, 28)
 SOURCES = {
     "workouts": ("list_user_workouts", timedelta(days=27)),
     "sleep": ("get_sleep_summary", timedelta(days=27)),
-    "recovery": ("get_recovery_summary", timedelta(days=1)),
     "daily_activity": ("get_daily_activity_summary", timedelta(days=27)),
+    "recovery": ("get_recovery_summary", timedelta(days=1)),
     "routes": ("list_user_routes", None),
 }
 ROUTE_POINT_FIELDS = ("startPoint", "centerPoint", "endPoint")
@@ -132,6 +134,8 @@ class Synchronizer:
                 if self.stopping.is_set():
                     status = "interrupted"
                     return {"run_id": run_id, "status": status}
+                if monotonic() < getattr(self.mcp, "cooldown", 0):
+                    break
                 if tool not in names:
                     self.store.failure(source, None, None, "MCP 未公开此工具。")
                     self.log_error(run_id, source, f"未探测到 {tool}，已跳过。")
@@ -184,11 +188,14 @@ class Synchronizer:
 
     def windows(self, run_id, source, tool, chunk, stop, names):
         cursor = self.store.cursor(source)
-        start = (datetime.fromisoformat(cursor["scanned_until"]) - OVERLAP if cursor
+        overlap = SOURCE_OVERLAPS.get(source, OVERLAP)
+        start = (datetime.fromisoformat(cursor["scanned_until"]) - overlap if cursor
                  else stop - timedelta(days=28))
-        if source == "daily_activity":
+        if source in ("daily_activity", "sleep"):
             start = datetime.combine(start.date(), time.min, TZ)
         while start < stop and not self.stopping.is_set():
+            if monotonic() < getattr(self.mcp, "cooldown", 0):
+                break
             end = min(start + chunk, stop)
             try:
                 clean = self.window(run_id, source, tool, start, end, names)
@@ -267,19 +274,28 @@ class Synchronizer:
         failures = 0
         jobs = self.store.query("SELECT * FROM backfill WHERE next_at<end_at ORDER BY rowid")
         for job in jobs:
+            if monotonic() < getattr(self.mcp, "cooldown", 0):
+                break
             source = job["source"]
             self.current_source = source
             tool, chunk = SOURCES[source]
             start = datetime.fromisoformat(job["next_at"])
             stop = datetime.fromisoformat(job["end_at"])
+            covered = self.store.coverage(source)
             try:
                 if tool not in names:
                     raise MCPError(f"MCP 未公开 {tool}。")
                 while start < stop:
+                    if monotonic() < getattr(self.mcp, "cooldown", 0):
+                        break
                     end = min(start + chunk, stop)
+                    if covers(covered, start, end):
+                        self.store.advance_backfill(source, end.isoformat())
+                        start = end
+                        continue
                     try:
                         if not self.window(run_id, source, tool, start, end, names, historical=True):
-                            raise MCPError("部分记录无法解析，补采保留在待重试窗口。")
+                            raise MCPError("部分记录无法解析，已保留在待重试窗口。")
                     except NeedsAuthorization:
                         raise
                     except (MCPError, ValueError) as exc:

@@ -397,6 +397,114 @@ def aerobic_efficiency_series(rows, weekly, first, last, sport=""):
     }
 
 
+def sparkline_points(values, *, selected_idx=None, width=120, height=34, pad=4):
+    """Build smooth SVG sparkline path, area fill path, and dots from observed values."""
+    total = len(values)
+    points = [(i, float(v)) for i, v in enumerate(values) if v is not None]
+    if not points or all(v <= 0 for _, v in points):
+        return {"has_data": False, "line": "", "area": "", "dots": [], "baseline_y": height - pad}
+    vals = [v for _, v in points]
+    low = min(0.0, min(vals))
+    high = max(vals)
+    span = high - low
+    inner_w = max(1.0, width - 2 * pad)
+    inner_h = max(1.0, height - 2 * pad)
+    coords = []
+    for idx, val in points:
+        x = pad + (inner_w * idx / max(1, total - 1)) if total > 1 else width / 2
+        y = (height - pad - inner_h * (val - low) / span) if span > 0 else height * 0.45
+        coords.append((round(x, 1), round(y, 1), idx, val))
+    if len(coords) == 1:
+        x0, y0, idx0, val0 = coords[0]
+        line = f"M {pad},{y0} L {width - pad},{y0}"
+        area = f"M {pad},{height - pad} L {pad},{y0} L {width - pad},{y0} L {width - pad},{height - pad} Z"
+    else:
+        segs = [f"M {coords[0][0]},{coords[0][1]}"]
+        for i in range(1, len(coords)):
+            x_prev, y_prev = coords[i - 1][0], coords[i - 1][1]
+            x_cur, y_cur = coords[i][0], coords[i][1]
+            cx = round((x_prev + x_cur) / 2, 1)
+            segs.append(f"C {cx},{y_prev} {cx},{y_cur} {x_cur},{y_cur}")
+        line = " ".join(segs)
+        area = f"{line} L {coords[-1][0]},{height - pad} L {coords[0][0]},{height - pad} Z"
+    dots = [
+        {"x": x, "y": y, "selected": idx == selected_idx, "value": val}
+        for x, y, idx, val in coords
+    ]
+    return {"has_data": True, "line": line, "area": area, "dots": dots, "baseline_y": height - pad}
+
+
+def week_bar_chart(rows, week_start, today, *, selected_day=None):
+    """Build 7-day inline bar + trend data for the Home weekly training card."""
+    days = dates(week_start, week_start + timedelta(days=6))
+    grouped = defaultdict(list)
+    for stamp, row in rows:
+        grouped[stamp[:10]].append((stamp, row))
+    km_vals, min_vals, counts = [], [], []
+    for d in days:
+        entries = grouped[d.isoformat()]
+        counts.append(len(entries))
+        km_sum = sum(v for _, r in entries if (v := workout_value(r, "distance")) is not None and v > 0) / 1000
+        min_sum = sum(v for _, r in entries if (v := workout_value(r, "duration")) is not None and v > 0) / 60
+        km_vals.append(round(km_sum, 1))
+        min_vals.append(round(min_sum))
+    use_minutes = max(km_vals) <= 0 and max(min_vals) > 0
+    unit = "分钟" if use_minutes else "km"
+    series = min_vals if use_minutes else km_vals
+    peak = max(series) if series else 0
+    if peak <= 0:
+        scale_max = 15
+    elif peak <= 10:
+        scale_max = 10
+    elif peak <= 20:
+        scale_max = 20
+    else:
+        step = 10 if peak <= 100 else 25
+        scale_max = int(((peak * 1.15) // step + 1) * step)
+
+    bars = []
+    trend_pts = []
+    w, h, top_pad, bot_pad = 280.0, 88.0, 14.0, 8.0
+    usable_h = h - top_pad - bot_pad
+    col_w = w / 7.0
+    for idx, (d, val, cnt) in enumerate(zip(days, series, counts)):
+        pct = round(min(100.0, (val / scale_max) * 100.0), 1) if scale_max > 0 and val > 0 else 0.0
+        cx = round(col_w * idx + col_w / 2.0, 1)
+        cy = round(h - bot_pad - (usable_h * pct / 100.0), 1)
+        bars.append({
+            "date": d.isoformat(),
+            "label": d.strftime("%m/%d"),
+            "value": val,
+            "count": cnt,
+            "pct": pct,
+            "is_today": d == today,
+            "is_selected": d == selected_day,
+            "future": d > today,
+            "cx": cx,
+            "cy": cy,
+        })
+        if d <= today:
+            trend_pts.append((cx, cy, val))
+
+    trend_path = ""
+    if len(trend_pts) >= 2 and peak > 0:
+        segs = [f"M {trend_pts[0][0]},{trend_pts[0][1]}"]
+        for i in range(1, len(trend_pts)):
+            x0, y0 = trend_pts[i - 1][0], trend_pts[i - 1][1]
+            x1, y1 = trend_pts[i][0], trend_pts[i][1]
+            mid_x = round((x0 + x1) / 2.0, 1)
+            segs.append(f"C {mid_x},{y0} {mid_x},{y1} {x1},{y1}")
+        trend_path = " ".join(segs)
+    return {
+        "unit": unit,
+        "scale_max": scale_max,
+        "has_data": peak > 0,
+        "bars": bars,
+        "trend_path": trend_path,
+        "trend_dots": [{"x": x, "y": y} for x, y, _ in trend_pts] if peak > 0 else [],
+    }
+
+
 def recovery_baselines(recovery, target_day, fields, *, window_days=14, min_samples=3):
     """Compare target_day HRV and resting HR against the preceding rolling median baseline."""
     start = (target_day - timedelta(days=window_days)).isoformat()

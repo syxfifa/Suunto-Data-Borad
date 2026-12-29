@@ -11,7 +11,8 @@ from fastapi.testclient import TestClient
 from suunto.reports import (acwr_series, aerobic_efficiency_series, aurora_week, compare_metrics,
                             daily_report, dates, hr_zone_distribution, intensity_charts, midnight,
                             period_block_comparison, period_summary, pmc_series, recovery_baselines,
-                            sport_breakdown, training_milestones, weekly_progress, wellness)
+                            sparkline_points, sport_breakdown, training_milestones, week_bar_chart,
+                            weekly_progress, wellness)
 from suunto.store import Store
 from suunto.sync import Synchronizer, TZ
 from suunto.web import create_app
@@ -595,3 +596,32 @@ class ReportsTest(unittest.TestCase):
                 self.assertIn("周期对比（近 4 周 vs 前 4 周）", training_html)
                 self.assertIn("历史个人里程碑", training_html)
                 self.assertIn("爬坡骑行", training_html)
+
+    def test_home_inline_sparklines_and_week_bar_chart(self):
+        empty = sparkline_points([None, 0, None, 0])
+        self.assertFalse(empty["has_data"])
+        filled = sparkline_points([7.2, 6.8, None, 7.8, 7.5, 8.1, 7.3], selected_idx=6)
+        self.assertTrue(filled["has_data"])
+        self.assertTrue(filled["line"].startswith("M "))
+        self.assertEqual(sum(1 for d in filled["dots"] if d["selected"]), 1)
+
+        monday = date(2026, 2, 9)
+        today = date(2026, 2, 12)
+        rows = [
+            ("2026-02-09T07:00:00+08:00", {"activityName": "Running", "totalDistance": 8400, "totalTimeSeconds": 2700}),
+            ("2026-02-11T07:00:00+08:00", {"activityName": "Running", "totalDistance": 12400, "totalTimeSeconds": 3900}),
+        ]
+        chart = week_bar_chart(rows, monday, today, selected_day=today)
+        self.assertEqual(chart["unit"], "km")
+        self.assertTrue(chart["has_data"])
+        self.assertEqual(len(chart["bars"]), 7)
+        self.assertEqual(chart["bars"][0]["value"], 8.4)
+        self.assertEqual(chart["bars"][2]["value"], 12.4)
+        self.assertTrue(chart["bars"][3]["is_today"])
+        self.assertTrue(chart["trend_path"].startswith("M "))
+
+        # Indoor strength week without distance falls back to minutes
+        indoor = [("2026-02-10T18:00:00+08:00", {"activityName": "Strength", "totalTimeSeconds": 3600})]
+        indoor_chart = week_bar_chart(indoor, monday, today)
+        self.assertEqual(indoor_chart["unit"], "分钟")
+        self.assertEqual(indoor_chart["bars"][1]["value"], 60)

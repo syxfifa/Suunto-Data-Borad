@@ -13,8 +13,8 @@ from .reports import (acwr_series, aerobic_efficiency_series, aurora_week, daily
                       grouped_totals, hr_zone_distribution, intensity_charts, longest_streak, midnight,
                       period_block_comparison, period_summary, pmc_series, recovery_baselines,
                       resolved_sleep_day, sleep_day_breakdown, sleep_range_breakdown, sleep_sessions,
-                      sport_breakdown, sport_counts, sport_name, training_milestones, weekly_progress,
-                      wellness)
+                      sparkline_points, sport_breakdown, sport_counts, sport_name, training_milestones,
+                      week_bar_chart, weekly_progress, wellness)
 from .sync import TZ
 from .views import (covers, local_return, lower_bound, numeric, records, summary, workout_chart,
                     workout_filter, workout_metrics, workout_page, workout_sql, workout_value)
@@ -195,6 +195,13 @@ def report_router(store, config, dashboard, mcp_state, retry_after, account_has_
         week = weekly_progress(data, previous_rows, midnight(week_start), today, intervals)
         week_rows = [(at, row) for at, row in data if at[:10] >= week_start.isoformat()]
         week_sports = sport_breakdown(week_rows, week["covered"])
+        week_inline_chart = week_bar_chart(week_rows, week_start, day, selected_day=chosen)
+        selected_idx = (chosen - review_start).days
+        sleep_spark = sparkline_points([item["sleep"] for item in snapshots], selected_idx=selected_idx, width=156, height=46, pad=5)
+        training_sparks = {
+            metric: sparkline_points([item[metric] for item in snapshots], selected_idx=selected_idx, width=118, height=32, pad=4)
+            for metric in ("km", "minutes", "tss")
+        }
         period = period_summary(data, midnight(summary_start), today, intervals)
         data = [(at, row) for at, row in data if at[:10] >= summary_start.isoformat()]
         period_sports = sport_breakdown(data, period["covered"])
@@ -235,6 +242,7 @@ def report_router(store, config, dashboard, mcp_state, retry_after, account_has_
                      },
                      "needs_connection": needs_connection, "existing_data": existing_data, "returning_user": returning_user,
                      "sports": sport_counts(data), "week_sports": week_sports, "period_sports": period_sports,
+                     "week_inline_chart": week_inline_chart, "sleep_spark": sleep_spark, "training_sparks": training_sparks,
                      "last_sync": stats["last_success_at"],
                      "sync_warning": warning, "freshness": store.home_sources(SOURCE_LABELS, stats["source_success"]),
                      "weekly_goal": preferences.get("weekly_km"), "review_days": snapshots,

@@ -101,19 +101,52 @@
           {% endif %}
         </div>
         <div class="hud-sleep-col">
-          <dl class="hud-sleep-primary">
+          <div class="hud-sleep-top">
             <div>
-              <dt>睡眠时长</dt>
-              <dd class="hud-val-cyan">{% if selected.sleep is not none %}{{ amount(selected.sleep) }} <small>小时</small>{% else %}—{% endif %}</dd>
+              <dl class="hud-sleep-primary">
+                <div>
+                  <dt>睡眠时长</dt>
+                  <dd class="hud-val-cyan">{% if selected.sleep is not none %}{{ amount(selected.sleep) }} <small>小时</small>{% else %}—{% endif %}</dd>
+                </div>
+              </dl>
+              {% if selected.sleep_breakdown %}<p class="meta hud-breakdown">{{ selected.sleep_breakdown }}</p>{% endif %}
             </div>
-          </dl>
-          {% if selected.sleep_breakdown %}<p class="meta hud-breakdown">{{ selected.sleep_breakdown }}</p>{% endif %}
+            {% if sleep_spark is defined %}
+            <svg class="hud-sleep-spark" viewBox="0 0 156 46" role="img" aria-label="本周睡眠时长趋势">
+              <defs>
+                <linearGradient id="sleep-spark-stroke" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0%" stop-color="#38d9f5"/><stop offset="100%" stop-color="#c084fc"/>
+                </linearGradient>
+                <linearGradient id="sleep-spark-fill" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#38d9f5" stop-opacity=".28"/><stop offset="100%" stop-color="#c084fc" stop-opacity="0"/>
+                </linearGradient>
+              </defs>
+              <line x1="4" y1="41" x2="152" y2="41" class="spark-grid"/>
+              <line x1="4" y1="23" x2="152" y2="23" class="spark-grid"/>
+              {% if sleep_spark.has_data %}
+              <path d="{{ sleep_spark.area }}" fill="url(#sleep-spark-fill)"/>
+              <path d="{{ sleep_spark.line }}" fill="none" stroke="url(#sleep-spark-stroke)" stroke-width="2" stroke-linecap="round"/>
+              {% for dot in sleep_spark.dots %}
+              <circle cx="{{ dot.x }}" cy="{{ dot.y }}" r="{{ 3.2 if dot.selected else 2 }}" class="spark-dot{% if dot.selected %} is-active{% endif %}"/>
+              {% endfor %}
+              {% endif %}
+            </svg>
+            {% endif %}
+          </div>
           {% if selected.sleep_quality is not none or selected.stress_pct is not none %}
           <dl class="hud-mini-stats">
             {% if selected.sleep_quality is not none %}
-            <div class="hud-mini-tile">
-              <dt>睡眠质量</dt>
-              <dd class="hud-val-violet">{{ selected.sleep_quality }}</dd>
+            {% set q_pct = [[selected.sleep_quality, 0]|max, 100]|min %}
+            {% set q_arc = (62.83 * q_pct / 100)|round(1) %}
+            <div class="hud-mini-tile hud-mini-gauge">
+              <div>
+                <dt>睡眠质量</dt>
+                <dd class="hud-val-violet">{{ selected.sleep_quality }}</dd>
+              </div>
+              <svg class="hud-gauge-svg" viewBox="0 0 52 30" aria-hidden="true">
+                <path d="M 6 26 A 20 20 0 0 1 46 26" fill="none" stroke="rgba(192,132,252,0.18)" stroke-width="4.5" stroke-linecap="round"/>
+                <path d="M 6 26 A 20 20 0 0 1 46 26" fill="none" stroke="#c084fc" stroke-width="4.5" stroke-linecap="round" stroke-dasharray="{{ q_arc }} 63"/>
+              </svg>
             </div>
             {% endif %}
             {% if selected.stress_pct is not none %}
@@ -152,18 +185,33 @@
         {% if selected.n %}<a class="hud-action-link" href="{{ selected_link }}">查看当天 {{ selected.n }} 次活动</a>{% endif %}
       </div>
       <dl class="metrics aurora-metrics hud-training-tiles">
-        {% for name, value, unit, tone, cap in [
-          ('距离', selected.km, 'km', 'emerald', 20),
-          ('时长', selected.minutes, '分钟', 'sky', 120),
-          ('训练负荷', selected.tss, 'TSS', 'amber', 150),
+        {% for name, key, value, unit, tone, cap, stroke in [
+          ('距离', 'km', selected.km, 'km', 'emerald', 20, '#34eb8b'),
+          ('时长', 'minutes', selected.minutes, '分钟', 'sky', 120, '#38bdf8'),
+          ('训练负荷', 'tss', selected.tss, 'TSS', 'amber', 150, '#ff8b3d'),
         ] %}
         {% set fill_pct = ([((value / cap) * 100)|round|int, 100]|min) if (value is not none and value > 0) else 0 %}
+        {% set sp = training_sparks[key] if training_sparks is defined else none %}
         <div class="hud-tile hud-tone-{{ tone }}">
           <div class="hud-tile-body">
-            <dt>{{ name }}</dt>
-            <dd>{% if value is not none %}{{ amount(value) }} <small>{{ unit }}</small>
-              {% elif selected.n %}<small class="hud-missing">活动缺少{{ ' TSS' if unit == 'TSS' else name }}</small>
-              {% else %}<small class="hud-missing">当天同步待确认</small>{% endif %}</dd>
+            <div>
+              <dt>{{ name }}</dt>
+              <dd>{% if value is not none %}{{ amount(value) }} <small>{{ unit }}</small>
+                {% elif selected.n %}<small class="hud-missing">活动缺少{{ ' TSS' if unit == 'TSS' else name }}</small>
+                {% else %}<small class="hud-missing">当天同步待确认</small>{% endif %}</dd>
+            </div>
+            {% if sp %}
+            <svg class="hud-tile-spark" viewBox="0 0 118 32" aria-hidden="true">
+              <line x1="4" y1="28" x2="114" y2="28" class="spark-grid"/>
+              {% if sp.has_data %}
+              <path d="{{ sp.area }}" fill="{{ stroke }}" fill-opacity=".14"/>
+              <path d="{{ sp.line }}" fill="none" stroke="{{ stroke }}" stroke-width="1.8" stroke-linecap="round"/>
+              {% for dot in sp.dots %}
+              {% if dot.selected %}<circle cx="{{ dot.x }}" cy="{{ dot.y }}" r="2.8" fill="{{ stroke }}"/>{% endif %}
+              {% endfor %}
+              {% endif %}
+            </svg>
+            {% endif %}
           </div>
           <div class="hud-vmeter" aria-hidden="true"><span style="height: {{ fill_pct }}%"></span></div>
         </div>
@@ -192,32 +240,74 @@
     <a class="hud-action-link" href="{{ period_links[0][1] }}">查看本周汇总</a>
   </div>
   <div class="hud-week-body">
-    <div class="hud-week-stats">
-      <p class="week-totals">
-        <span class="hud-week-km">{% if week.km is not none %}<strong>{{ amount(week.km) }}</strong> km{% else %}距离暂无完整数据{% endif %}</span>
-        <span class="hud-week-sep" aria-hidden="true">·</span>
-        <span class="hud-week-count">{% if week.n is not none %}<strong>{{ week.n }}</strong> 次活动{% else %}活动数待确认{% endif %}</span>
-        {% if not week.covered and week.n %}<small class="hud-chip">本地小计</small>{% endif %}
-      </p>
-      {% if week.delta %}
-      <p class="meta hud-delta-pill">较上周同期{% if week.delta.km is not none %} {{ '%+.2f'|format(week.delta.km) }} km ·{% endif %}
-        {{ '%+d'|format(week.delta.n) }} 次（两周均截至周{{ '一二三四五六日'[week.delta.at.weekday()] }} {{ week.delta.at.strftime('%H:%M') }}）</p>
-      {% else %}<p class="meta">两周同期的同步覆盖齐全后显示差值。</p>{% endif %}
-      {% if week_sports|length > 1 %}
-      <ul class="hud-sport-breakdown" aria-label="本周分项目训练拆解">
-        {% for item in week_sports %}
-        <li>
-          <strong>{{ item.name }}</strong>
-          <span>{% if item.km is not none and item.km > 0 %}{{ amount(item.km) }} km · {% endif %}{% if item.minutes is not none %}{{ amount(item.minutes) }} 分钟 · {% endif %}{{ item.n }} 次</span>
-        </li>
-        {% endfor %}
-      </ul>
+    <div class="hud-week-left">
+      <div class="hud-week-stats">
+        <p class="week-totals">
+          <span class="hud-week-km">{% if week.km is not none %}<strong>{{ amount(week.km) }}</strong> km{% else %}距离暂无完整数据{% endif %}</span>
+          <span class="hud-week-sep" aria-hidden="true">·</span>
+          <span class="hud-week-count">{% if week.n is not none %}<strong>{{ week.n }}</strong> 次活动{% else %}活动数待确认{% endif %}</span>
+          {% if not week.covered and week.n %}<small class="hud-chip">本地小计</small>{% endif %}
+        </p>
+        {% if week.delta %}
+        <p class="meta hud-delta-pill">较上周同期{% if week.delta.km is not none %} {{ '%+.2f'|format(week.delta.km) }} km ·{% endif %}
+          {{ '%+d'|format(week.delta.n) }} 次（两周均截至周{{ '一二三四五六日'[week.delta.at.weekday()] }} {{ week.delta.at.strftime('%H:%M') }}）</p>
+        {% else %}<p class="meta">两周同期的同步覆盖齐全后显示差值。</p>{% endif %}
+        {% if week_sports|length > 1 %}
+        <ul class="hud-sport-breakdown" aria-label="本周分项目训练拆解">
+          {% for item in week_sports %}
+          <li>
+            <strong>{{ item.name }}</strong>
+            <span>{% if item.km is not none and item.km > 0 %}{{ amount(item.km) }} km · {% endif %}{% if item.minutes is not none %}{{ amount(item.minutes) }} 分钟 · {% endif %}{{ item.n }} 次</span>
+          </li>
+          {% endfor %}
+        </ul>
+        {% endif %}
+      </div>
+      {% if weekly_goal and week.km is not none %}
+      {% set goal_pct = [((week.km / weekly_goal) * 100)|round|int, 100]|min %}
+      <div class="hud-goal-ring" style="--pct: {{ goal_pct }}%" aria-label="本周距离目标完成 {{ goal_pct }}%">
+        <span>{{ goal_pct }}%</span>
+      </div>
       {% endif %}
     </div>
-    {% if weekly_goal and week.km is not none %}
-    {% set goal_pct = [((week.km / weekly_goal) * 100)|round|int, 100]|min %}
-    <div class="hud-goal-ring" style="--pct: {{ goal_pct }}%" aria-label="本周距离目标完成 {{ goal_pct }}%">
-      <span>{{ goal_pct }}%</span>
+    {% if week_inline_chart is defined %}
+    <div class="hud-week-chart" aria-label="本周每日训练柱状图">
+      <div class="hud-week-chart-head">
+        <span class="meta">({{ week_inline_chart.unit }})</span>
+        {% if not week_inline_chart.has_data %}<span class="meta">本周暂无运动记录</span>{% endif %}
+      </div>
+      <svg class="hud-week-svg" viewBox="0 0 280 112" role="img" aria-label="本周 7 天每日训练分布">
+        <defs>
+          <linearGradient id="week-bar-grad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#38d9f5"/><stop offset="100%" stop-color="#6366f1" stop-opacity=".75"/>
+          </linearGradient>
+          <linearGradient id="week-bar-today" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#34eb8b"/><stop offset="100%" stop-color="#0ea5e9" stop-opacity=".85"/>
+          </linearGradient>
+        </defs>
+        <line x1="6" y1="20" x2="274" y2="20" class="week-grid"/>
+        <line x1="6" y1="50" x2="274" y2="50" class="week-grid"/>
+        <line x1="6" y1="80" x2="274" y2="80" class="week-grid"/>
+        {% for bar in week_inline_chart.bars %}
+        {% set bar_h = (60 * bar.pct / 100)|round(1) %}
+        {% set bar_y = (80 - bar_h)|round(1) %}
+        {% set bar_x = (bar.cx - 11)|round(1) %}
+        {% if bar.value > 0 %}
+        <rect x="{{ bar_x }}" y="{{ bar_y }}" width="22" height="{{ [bar_h, 3]|max }}" rx="3" fill="url(#{{ 'week-bar-today' if bar.is_today or bar.is_selected else 'week-bar-grad' }})"/>
+        <text x="{{ bar.cx }}" y="{{ [bar_y - 4, 12]|max }}" text-anchor="middle" font-size="9" class="week-val">{{ amount(bar.value) }}</text>
+        {% else %}
+        <rect x="{{ bar_x }}" y="77" width="22" height="3" rx="1.5" class="week-bar-empty"/>
+        {% endif %}
+        <text x="{{ bar.cx }}" y="97" text-anchor="middle" font-size="8.5" class="week-lbl{% if bar.is_today %} is-today{% endif %}">{{ bar.label }}</text>
+        {% if bar.is_today %}<text x="{{ bar.cx }}" y="108" text-anchor="middle" font-size="7.5" class="week-today-tag">今日</text>{% endif %}
+        {% endfor %}
+        {% if week_inline_chart.trend_path %}
+        <path d="{{ week_inline_chart.trend_path }}" fill="none" stroke="#7de8ff" stroke-width="1.6" stroke-linecap="round"/>
+        {% for pt in week_inline_chart.trend_dots %}
+        <circle cx="{{ pt.x }}" cy="{{ pt.y }}" r="2.2" fill="#7de8ff"/>
+        {% endfor %}
+        {% endif %}
+      </svg>
     </div>
     {% endif %}
   </div>

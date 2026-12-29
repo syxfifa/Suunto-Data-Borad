@@ -10,8 +10,9 @@ from fastapi import APIRouter, Form, HTTPException, Query, Request
 from fastapi.responses import RedirectResponse
 
 from .reports import (acwr_series, aurora_week, daily_report, dates, grouped_totals,
-                      intensity_charts, longest_streak, midnight, period_summary, weekly_progress,
-                      sport_counts, sport_name, wellness)
+                      intensity_charts, longest_streak, midnight, period_summary, resolved_sleep_day,
+                      sleep_day_breakdown, sleep_range_breakdown, sleep_sessions,
+                      sport_counts, sport_name, weekly_progress, wellness)
 from .sync import TZ
 from .views import (covers, local_return, lower_bound, numeric, records, summary, workout_chart,
                     workout_filter, workout_metrics, workout_page, workout_sql, workout_value)
@@ -176,9 +177,10 @@ def report_router(store, config, dashboard, mcp_state, retry_after, account_has_
             ("workouts", selected["n"], any(selected[key] is None for key in ("km", "minutes", "tss"))),
         ):
             coverage = intervals if source == "workouts" else store.coverage(source)
+            notice_begin = selected_begin - timedelta(hours=6) if source == "sleep" else selected_begin
             if source == "workouts" or missing_metric:
                 selected["notices"][source] = data_notice(
-                    store, source, selected_begin, selected_end, covered=covers(coverage, selected_begin, selected_end),
+                    store, source, notice_begin, selected_end, covered=covers(coverage, notice_begin, selected_end),
                     has_records=has_records, missing_metric=missing_metric,
                 )
         data = records(store, "workouts", midnight(min(week_start, summary_start)), today)
@@ -474,16 +476,23 @@ def report_router(store, config, dashboard, mcp_state, retry_after, account_has_
         preferences = config.read()
         fields = preferences.get("wellness_fields", {})
         unit = preferences.get("sleep_stage_unit", "seconds")
-        sleep = records(store, "sleep", midnight(span[0] - timedelta(days=1)), window["end_at"])
+        sleep_query_end = (window["end_at"] if span[-1] >= window["today"]
+                           else midnight(span[-1] + timedelta(days=2)))
+        sleep = records(store, "sleep", midnight(span[0] - timedelta(days=1)), sleep_query_end)
         recovery = records(store, "recovery", midnight(span[0]), window["end_at"])
         training = records(store, "workouts", midnight(span[0] - timedelta(days=1)), window["end_at"])
         training_coverage = store.coverage("workouts")
         charts, sleep_rows, count, latest_metrics = wellness(
             sleep, recovery, training, span, fields, unit, training_coverage=training_coverage)
+        span_labels = {item.isoformat() for item in span}
+        span_sessions = [item for item in sleep_sessions(sleep, fields) if item["day"] in span_labels]
+        review_sleep_breakdown = sleep_day_breakdown(span_sessions, day_key)
+        sleep_kind_summary = sleep_range_breakdown(span_sessions)
         sleep_chart = charts[0]
         sleep_hours = sleep_chart["columns"]["时长"][(day - span[0]).days]
         night = [row for row in sleep_rows if row[0] == day_key]
-        sleep_begin, sleep_end = midnight(day), min(window["end_at"], midnight(day + timedelta(days=1)))
+        sleep_begin = midnight(day) - timedelta(hours=6)
+        sleep_end = min(window["end_at"], midnight(day + timedelta(days=1)))
         sleep_notice = data_notice(
             store, "sleep", sleep_begin, sleep_end,
             covered=covers(store.coverage("sleep"), sleep_begin, sleep_end),
@@ -525,19 +534,28 @@ def report_router(store, config, dashboard, mcp_state, retry_after, account_has_
         report_ranges = report_date_links(request, None if start else days, (7, 28, 90), **filters)
         notices = []
         for source, has_records, has_metric in (("sleep", sleep_rows, count), ("recovery", recovery, latest_balance)):
-            begin, end = midnight(span[0]), window["end_at"]
+            begin = midnight(span[0]) - timedelta(hours=6) if source == "sleep" else midnight(span[0])
+            end = window["end_at"]
             if not has_metric:
                 notices.append(data_notice(store, source, begin, end,
                     covered=covers(store.coverage(source), begin, end), has_records=has_records, missing_metric=True))
         return dashboard(request, "睡眠与恢复", charts=charts, wellness_groups=groups, report_ranges=report_ranges,
-                         report_window=window, wellness_days=len(span), sleep_rows=sleep_rows, metric_states=metric_states,
+                         report_window=window, wellness_days=len(span), sleep_rows=sleep_rows,
+                         sleep_kind_summary=sleep_kind_summary, metric_states=metric_states,
                          latest_balance=latest_balance, recovery_days=len({at[:10] for at, _ in recovery}),
                          recovery_latest=recovery[-1][0][:10] if recovery else None,
-                         sleep_count=count, sleep_samples=sum(at[:10] >= first for at, _ in sleep),
-                         latest_sleep=next((row for row in sleep_rows if row[-1] is not None), None),
+                         sleep_count=count,
+                         sleep_samples=sum(resolved_sleep_day(at, row, fields) in span_labels for at, row in sleep),
+                         latest_sleep=next(
+                             ((label, hours) for label, hours in zip(
+                                 reversed(sleep_chart["labels"]), reversed(sleep_chart["columns"]["时长"]))
+                              if hours is not None),
+                             None,
+                         ),
                          wellness_notices=notices, review_day=day, review_args=review_args, review_error=review_error,
                          home_review=home_review,
-                         review_training=review_training, review_sleep=sleep_hours, review_sleep_notice=sleep_notice,
+                         review_training=review_training, review_sleep=sleep_hours,
+                         review_sleep_breakdown=review_sleep_breakdown, review_sleep_notice=sleep_notice,
                          previous_review=day_links.get((day - timedelta(days=1)).isoformat()),
                          next_review=day_links.get((day + timedelta(days=1)).isoformat()),
                          status_code=422 if review_error else 200)

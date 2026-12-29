@@ -166,7 +166,7 @@ class ReportsTest(unittest.TestCase):
         charts, rows, _, latest = wellness(sleep, recovery, [], days, {}, "seconds")
         stages = next(item["columns"] for item in charts if item["title"] == "睡眠阶段（分钟）")
         self.assertEqual(stages, {"深睡": [60, None], "浅睡": [30, None], "REM": [12, None]})
-        self.assertEqual(rows[0][1:4], ["2026-01-01T23:00:00+08:00", at, "night"])
+        self.assertEqual(rows[0][1:4], ["2026-01-01T23:00:00+08:00", at, "晚睡"])
         self.assertEqual([item[1] for item in latest], [51, 54])
         del recovery[0][1]["entryData"]["HRVUnit"]
         sleep[0][1]["entryData"]["DeepSleepMinutes"] = 25
@@ -175,6 +175,69 @@ class ReportsTest(unittest.TestCase):
         self.assertNotIn("深睡", stages)
         self.assertEqual(stages["浅睡"], [25, None])
         self.assertEqual([item[1] for item in latest], [54])
+
+    def test_cross_midnight_sleep_archiving_and_native_nap_breakdown(self):
+        with TemporaryDirectory() as directory:
+            store = Store(directory)
+            store.initialize()
+            run = store.start("sleep_fixture", "2026-12-04T20:00:00+08:00")
+            store.commit(run, "sleep", [
+                # Day 1 -> Day 2: Suunto BedtimeStart/BedtimeEnd + IsNap false/true on Dec 2
+                ("night-dec2", "2026-12-01T23:20:00+08:00", {"entryData": {
+                    "SleepId": 101, "BedtimeStart": "2026-12-01T23:20:00+08:00",
+                    "BedtimeEnd": "2026-12-02T06:20:00+08:00", "Duration": 25200, "IsNap": False,
+                }}),
+                ("nap-dec2", "2026-12-02T13:10:00+08:00", {"entryData": {
+                    "SleepId": 101, "BedtimeStart": "2026-12-02T13:10:00+08:00",
+                    "BedtimeEnd": "2026-12-02T13:40:00+08:00", "Duration": 1800, "IsNap": True,
+                }}),
+                # Day 2 -> Day 3: Only outer timestamp + Duration (no BedtimeEnd), plus unflagged short daytime sleep
+                ("night-dec3", "2026-12-02T22:30:00+08:00", {"entryData": {
+                    "SleepId": 202, "Duration": 28800, "IsNap": False,
+                }}),
+                ("unflagged-short-dec3", "2026-12-03T13:00:00+08:00", {"entryData": {
+                    "SleepId": 202, "Duration": 1800,
+                }}),
+                # Day 3 -> Day 4: BedtimeStart + Duration only, conflicting IsNap vs SleepType skipped as ambiguous
+                ("conflict-dec4", "2026-12-03T23:30:00+08:00", {"entryData": {
+                    "SleepId": 303, "BedtimeStart": "2026-12-03T15:30:00Z",
+                    "Duration": 21600, "IsNap": True, "SleepType": "night",
+                }}),
+            ], interval=("2026-12-01T12:00:00+08:00", "2026-12-04T20:00:00+08:00"))
+            span = dates(date(2026, 12, 1), date(2026, 12, 4))
+            charts, rows, count, _ = wellness(
+                [(r["occurred_at"], json.loads(r["payload"]))
+                 for r in store.query("SELECT occurred_at, payload FROM records WHERE source='sleep' ORDER BY occurred_at")],
+                [], [], span, {}, "seconds",
+            )
+            self.assertEqual(count, 3)
+            self.assertEqual(charts[0]["columns"]["时长"], [None, 7.5, 8.5, 6.0])
+            # Afternoon nap at 13:10 must not skew Dec 2 bedtime (23:20 -> 23.33) or wake time (06:20 -> 6.33).
+            bed_chart = next(c for c in charts if c["title"].startswith("入睡时刻"))
+            wake_chart = next(c for c in charts if c["title"].startswith("醒来时刻"))
+            self.assertEqual(bed_chart["columns"]["入睡"], [None, 23.33, None, 23.5])
+            self.assertEqual(wake_chart["columns"]["醒来"], [None, 6.33, None, None])
+            # Table rows distinguish 晚睡 / 午睡 strictly from native fields; unflagged short sleep is None, not guessed.
+            by_day_and_hours = {(row[0], row[4]): row[3] for row in rows}
+            self.assertEqual(by_day_and_hours[("2026-12-02", 7.0)], "晚睡")
+            self.assertEqual(by_day_and_hours[("2026-12-02", 0.5)], "午睡")
+            self.assertEqual(by_day_and_hours[("2026-12-03", 8.0)], "晚睡")
+            self.assertIsNone(by_day_and_hours[("2026-12-03", 0.5)])
+            self.assertIsNone(by_day_and_hours[("2026-12-04", 6.0)])
+            with TestClient(create_app(directory)) as browser:
+                dec2 = browser.get("/sleep-recovery", params={
+                    "start": "2026-12-02", "end": "2026-12-03", "review_day": "2026-12-02",
+                }).text
+                self.assertIn("<strong>7.5</strong> 小时", dec2)
+                self.assertIn("晚睡 7.0 小时 · 午睡 0.5 小时", dec2)
+                self.assertIn("原始睡眠样本 4 条", dec2)
+                self.assertIn("<td>晚睡</td>", dec2)
+                self.assertIn("<td>午睡</td>", dec2)
+                dec3 = browser.get("/sleep-recovery", params={
+                    "start": "2026-12-02", "end": "2026-12-03", "review_day": "2026-12-03",
+                }).text
+                self.assertIn("<strong>8.5</strong> 小时", dec3)
+                self.assertIn("晚睡 8.0 小时 · 未标类别 0.5 小时", dec3)
 
     def test_daily_goals_keep_independent_sources_and_missing_days(self):
         at = "2026-01-02T06:00:00+08:00"

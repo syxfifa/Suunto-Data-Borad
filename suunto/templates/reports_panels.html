@@ -100,9 +100,10 @@
   <p class="meta">也可从睡眠时长或身体资源图选择日期，包括图表数据表中的日期链接。日期以北京时间为准。</p>
   <div class="chart-grid wellness-review-grid">
     <div>
-      <h3>昨夜睡眠</h3>
+      <h3>睡眠时长</h3>
       <p>{% if review_sleep is not none %}<strong>{{ review_sleep }}</strong> 小时{% else %}—{% endif %}</p>
-      <p class="meta">优先按醒来日期归档，缺少醒来时间时使用记录日期。</p>
+      {% if review_sleep_breakdown %}<p class="meta">{{ review_sleep_breakdown }}</p>{% endif %}
+      <p class="meta">跨夜睡眠按醒来日期归集（缺醒来时间时按入睡加时长推算）；总时长合并晚睡与午睡。</p>
       {{ data_notice(review_sleep_notice) }}
     </div>
     {% for part in review_training %}

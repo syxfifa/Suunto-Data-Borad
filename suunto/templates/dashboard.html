@@ -258,9 +258,10 @@
 {% if sleep_rows %}
 <section class="table-wrap">
   <h2>睡眠记录</h2>
-  <p>醒来日期可用时按醒来日归档；缺少明确起止时间时，同日相同 SleepId 取最长记录。</p>
+  <p>跨夜睡眠按醒来日期归集（缺醒来时间时按入睡加时长推算）；仅依据 Suunto 原生标记区分晚睡与午睡。</p>
+  {% if sleep_kind_summary %}<p class="meta">所选时段明细：{{ sleep_kind_summary }}</p>{% endif %}
   <div class="table-scroll" role="region" tabindex="0" aria-label="睡眠记录">
-<table><thead><tr>{% for h in ('归档日期', '入睡', '醒来', '类别（原值）', '小时') %}<th scope="col">{{ h }}</th>{% endfor %}</tr></thead>
+<table><thead><tr>{% for h in ('归档日期', '入睡', '醒来', '睡眠类型', '小时') %}<th scope="col">{{ h }}</th>{% endfor %}</tr></thead>
   <tbody>{% for row in sleep_rows %}<tr>{% for value in row %}<td>{{ value if value is not none else '—' }}</td>{% endfor %}</tr>{% endfor %}</tbody></table>
 </div>
 </section>

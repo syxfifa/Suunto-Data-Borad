@@ -5,7 +5,7 @@ from datetime import date, datetime, time, timedelta
 from statistics import mean, median
 from urllib.parse import urlencode
 
-from .wellness_fields import reading, STAGE_MINUTE_DIVISORS
+from .wellness_fields import reading, sleep_category, STAGE_MINUTE_DIVISORS
 from .sync import TZ, timestamp
 from .views import WORKOUT_DIVISORS, chart, covers, numeric, summary, workout_display_value, workout_speed, workout_value
 
@@ -249,27 +249,79 @@ def parsed_stamp(value):
     return None
 
 
+def _session_bounds(at, data, fields):
+    duration = numeric(data.get("Duration"))
+    start = parsed_stamp(reading(data, "bedtime", fields)[0])
+    end = parsed_stamp(reading(data, "wake", fields)[0])
+    if start and end and datetime.fromisoformat(start) >= datetime.fromisoformat(end):
+        start = end = None
+    if end:
+        wake_day = end[:10]
+    elif duration is not None and 0 < duration <= 86400:
+        anchor = start or at
+        wake_day = (datetime.fromisoformat(anchor) + timedelta(seconds=duration)).date().isoformat()
+    else:
+        wake_day = (start or at)[:10]
+    return duration, start, end, wake_day
+
+
+def resolved_sleep_day(at, row, fields):
+    return _session_bounds(at, row["entryData"], fields)[3]
+
+
 def sleep_sessions(entries, fields):
     sessions = {}
     for at, row in entries:
         data = row["entryData"]
-        duration = numeric(data.get("Duration"))
-        start = parsed_stamp(reading(data, "bedtime", fields)[0])
-        end = parsed_stamp(reading(data, "wake", fields)[0])
-        if start and end and start >= end:
-            start = end = None
-        wake_day = (end or at)[:10]
-        # SleepId can recur on different nights, so include wake day; explicit
-        # distinct session windows take precedence when the tool supplies both.
+        duration, start, end, wake_day = _session_bounds(at, data, fields)
+        kind, kind_label = sleep_category(data, fields)
+        # SleepId can recur across nights or naps, so scope fallback keys by
+        # wake day and sleep category; explicit session windows take precedence.
         sleep_id = data.get("SleepId")
-        key = (start, end) if start and end else (wake_day, sleep_id if isinstance(sleep_id, (int, str)) else at)
-        item = {"day": wake_day, "stamp": at, "start": start, "end": end, "duration": duration, "data": data}
+        valid_id = isinstance(sleep_id, (int, str)) and not isinstance(sleep_id, bool)
+        if start and end:
+            key = ("window", start, end)
+        elif start:
+            key = ("start", start)
+        else:
+            key = ("id", wake_day, kind, sleep_id if valid_id else at)
+        item = {
+            "day": wake_day, "stamp": at, "start": start, "end": end,
+            "duration": duration, "kind": kind, "kind_label": kind_label, "data": data,
+        }
         existing = sessions.get(key)
         if existing is None or (start and end and at >= existing["stamp"]) or (
             not (start and end) and (duration or 0, at) >= (existing["duration"] or 0, existing["stamp"])
         ):
             sessions[key] = item
-    return sorted(sessions.values(), key=lambda item: (item["day"], item["stamp"]))
+    return sorted(sessions.values(), key=lambda item: (item["day"], item["start"] or item["stamp"], item["stamp"]))
+
+
+def sleep_day_breakdown(sessions, day_key, digits=2):
+    day_items = [item for item in sessions
+                 if item["day"] == day_key and item["duration"] is not None and item["duration"] >= 0]
+    if not any(item["kind"] in ("night", "nap") for item in day_items):
+        return None
+    parts = []
+    for kind, label in (("night", "晚睡"), ("nap", "午睡"), (None, "未标类别")):
+        matched = [item["duration"] for item in day_items if item["kind"] == kind]
+        if matched:
+            hours = round(sum(matched) / 3600, digits)
+            suffix = f"（{len(matched)} 次）" if len(matched) > 1 else ""
+            parts.append(f"{label} {hours} 小时{suffix}")
+    return " · ".join(parts) if parts else None
+
+
+def sleep_range_breakdown(sessions):
+    valid = [item for item in sessions if item["duration"] is not None and item["duration"] >= 0]
+    if not any(item["kind"] in ("night", "nap") for item in valid):
+        return None
+    parts = []
+    for kind, label in (("night", "晚睡"), ("nap", "午睡"), (None, "未标类别")):
+        matched = [item["duration"] for item in valid if item["kind"] == kind]
+        if matched:
+            parts.append(f"{label} {len(matched)} 段（共 {round(sum(matched) / 3600, 2)} 小时）")
+    return " · ".join(parts) if parts else None
 
 
 def values_by_day(entries, key, fields):
@@ -320,6 +372,8 @@ def wellness(sleep, recovery, training, days, fields, stage_unit, *, training_co
         charts.append(line("睡眠质量（原值）", labels, {"质量": quality}))
     bedtime, wake = defaultdict(list), defaultdict(list)
     for item in sessions:
+        if item["kind"] == "nap":
+            continue
         if item["start"]:
             start = datetime.fromisoformat(item["start"])
             hour = start.hour + start.minute / 60
@@ -389,7 +443,7 @@ def wellness(sleep, recovery, training, days, fields, stage_unit, *, training_co
                             {"身体资源": [points[k] for k in sorted(points)]}))
         charts[-1]["group"] = "recovery"
     rows = [[item["day"], item["start"], item["end"],
-             reading(item["data"], "sleep_kind", fields)[0],
+             item["kind_label"],
              round(item["duration"]/3600, 2) if item["duration"] is not None and item["duration"] >= 0 else None]
             for item in reversed(sessions)]
     return charts, rows, len(totals), latest_metrics

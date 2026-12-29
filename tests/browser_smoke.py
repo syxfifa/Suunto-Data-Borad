@@ -368,9 +368,21 @@ def exercise(browser, origin, fixture, width):
         expect(page.locator("#source-status-sleep")).to_be_visible()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
 
-        store.commit(run, "sleep", [("sleep-test", when.isoformat(), {
-            "entryData": {"SleepId": 1, "Duration": 25200},
-        })])
+        day_start = datetime.combine(when.date(), datetime.min.time(), TZ)
+        night_start = (day_start - timedelta(hours=1)).isoformat()
+        night_end = (day_start + timedelta(hours=5, minutes=30)).isoformat()
+        nap_start = (day_start + timedelta(hours=13)).isoformat()
+        nap_end = (day_start + timedelta(hours=13, minutes=30)).isoformat()
+        store.commit(run, "sleep", [
+            ("sleep-night", night_start, {
+                "entryData": {"SleepId": 1, "BedtimeStart": night_start, "BedtimeEnd": night_end,
+                              "Duration": 23400, "IsNap": False},
+            }),
+            ("sleep-nap", nap_start, {
+                "entryData": {"SleepId": 2, "BedtimeStart": nap_start, "BedtimeEnd": nap_end,
+                              "Duration": 1800, "IsNap": True},
+            }),
+        ])
         store.commit(run, "recovery", [("recovery-test", when.isoformat(), {
             "entryData": {"Balance": .75, "StressState": 4, "hrv_ms": 52},
         })])
@@ -379,6 +391,9 @@ def exercise(browser, origin, fixture, width):
         expect(readings).to_contain_text("7.0 小时")
         expect(readings).to_contain_text("52 ms")
         expect(readings).to_contain_text("基线样本不足")
+        sleep_records = page.get_by_role("region", name="睡眠记录")
+        expect(sleep_records).to_contain_text("晚睡")
+        expect(sleep_records).to_contain_text("午睡")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
         page.goto(origin + "/sleep-recovery?chart_view=table")
         sleep_table = page.get_by_role("region", name="睡眠时长与 7 日均值（小时）")
@@ -386,6 +401,7 @@ def exercise(browser, origin, fixture, width):
         review = page.locator("#wellness-review")
         expect(review.get_by_label("复盘日期", exact=True)).to_have_value(day)
         expect(review).to_contain_text("7.0 小时")
+        expect(review).to_contain_text("晚睡 6.5 小时 · 午睡 0.5 小时")
         review.get_by_role("link", name="Browser fixture").click()
         page.get_by_role("link", name="返回单日复盘").click()
         expect(review.get_by_label("复盘日期", exact=True)).to_have_value(day)

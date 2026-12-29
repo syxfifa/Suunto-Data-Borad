@@ -22,6 +22,56 @@
     <form method="post" action="/workout-details"><input type="hidden" name="key" value="{{ workout_id }}"><button>重新读取详情</button></form>
   </div>
 </section>
+<section id="workout-notes" class="hud-panel workout-notes-panel" aria-labelledby="workout-notes-title">
+  <div class="section-heading hud-card-header">
+    <h2 id="workout-notes-title">本地训练日志</h2>
+    <span class="meta">仅保存于本地 SQLite，不写回 Suunto</span>
+  </div>
+  {% if note_saved %}<p class="notice" role="status">已保存到本地训练日志。</p>{% endif %}
+  <form method="post" action="/workout/notes" class="workout-notes-form">
+    <input type="hidden" name="key" value="{{ workout_id }}">
+    {% if workout_return %}<input type="hidden" name="return_to" value="{{ workout_return }}">{% endif %}
+    <div class="notes-fields-row">
+      <label>训练标签（逗号分隔）
+        <input type="text" name="tags" id="workout-tags-input" value="{{ workout_note.tags_text if workout_note else '' }}" placeholder="如：LSD, 节奏跑, 比赛" maxlength="160">
+      </label>
+      <label>装备 / 跑鞋
+        <input type="text" name="gear" list="gear-suggestions" value="{{ workout_note.gear if workout_note else '' }}" placeholder="如：Vaporfly 3 / 公路车" maxlength="60">
+      </label>
+      <label>体感 RPE（1–10）
+        <select name="rpe">
+          <option value="">未记录</option>
+          {% for level, desc in [
+            (1, '1 · 极轻松'), (2, '2 · 很轻松'), (3, '3 · 轻松'), (4, '4 · 偏轻松'),
+            (5, '5 · 中等'), (6, '6 · 略吃力'), (7, '7 · 吃力'), (8, '8 · 很吃力'),
+            (9, '9 · 接近极限'), (10, '10 · 极限力竭'),
+          ] %}
+          <option value="{{ level }}"{% if workout_note and workout_note.rpe == level %} selected{% endif %}>{{ desc }}</option>
+          {% endfor %}
+        </select>
+      </label>
+    </div>
+    {% if workout_taxonomy is defined and workout_taxonomy.gears %}
+    <datalist id="gear-suggestions">
+      {% for g in workout_taxonomy.gears %}<option value="{{ g.name }}">{% endfor %}
+    </datalist>
+    {% endif %}
+    <div class="quick-tag-bar" aria-label="快捷标签">
+      <span class="meta">快捷标签：</span>
+      {% for preset in ['LSD', '节奏跑', '间歇', '恢复跑', '比赛', '越野', '力量'] %}
+      <button type="button" class="secondary quick-tag-btn" data-tag="{{ preset }}">{{ preset }}</button>
+      {% endfor %}
+    </div>
+    <label>训练笔记
+      <textarea name="note" rows="3" maxlength="2000" placeholder="记录配速体感、天气、补给策略或恢复反馈…">{{ workout_note.note if workout_note else '' }}</textarea>
+    </label>
+    <div class="controls">
+      <button type="submit">保存训练日志</button>
+      {% if workout_note and workout_note.updated_at %}<span class="meta">上次更新 {{ workout_note.updated_at[:16]|replace('T', ' ') }}</span>{% endif %}
+    </div>
+  </form>
+  <script src="/static/workout-notes.js?v=1.0.45" defer></script>
+</section>
 {% endif %}
 {% if comparison %}
 <section>

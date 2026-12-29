@@ -625,3 +625,58 @@ class ReportsTest(unittest.TestCase):
         indoor_chart = week_bar_chart(indoor, monday, today)
         self.assertEqual(indoor_chart["unit"], "分钟")
         self.assertEqual(indoor_chart["bars"][1]["value"], 60)
+
+    def test_local_workout_notes_tags_gear_filter_and_mileage(self):
+        with TemporaryDirectory() as directory:
+            store = Store(directory)
+            store.initialize()
+            run = store.start("fixture", "2026-02-15T10:00:00+08:00")
+            store.commit(run, "workouts", [
+                ("w1", "2026-02-10T07:00:00+08:00", {
+                    "activityName": "Running", "workoutName": "晨跑长距离",
+                    "totalDistance": 18500, "totalTimeSeconds": 6000,
+                }),
+                ("w2", "2026-02-12T07:00:00+08:00", {
+                    "activityName": "Running", "workoutName": "节奏训练",
+                    "totalDistance": 10000, "totalTimeSeconds": 3000,
+                }),
+            ])
+            with TestClient(create_app(directory)) as browser:
+                resp = browser.post(
+                    "/workout/notes",
+                    data={
+                        "key": "w1",
+                        "tags": "LSD， 比赛准备, lsd",
+                        "gear": "Vaporfly 3",
+                        "rpe": "7",
+                        "note": "前半程压心率，后半程稳住配速",
+                    },
+                    headers={"origin": "http://testserver"},
+                    follow_redirects=False,
+                )
+                self.assertEqual(resp.status_code, 303)
+                detail = browser.get("/workout", params={"id": "w1", "saved": "1"}).text
+                self.assertIn("已保存到本地训练日志", detail)
+                self.assertIn("LSD, 比赛准备", detail)
+                self.assertIn("Vaporfly 3", detail)
+                self.assertIn("前半程压心率", detail)
+
+                # Tag filter, gear filter, search by note, and gear mileage on /activities
+                by_tag = browser.get("/activities", params={"range": "all", "tag": "LSD"}).text
+                self.assertIn("共 1 条活动", by_tag)
+                self.assertIn("Vaporfly 3", by_tag)
+                self.assertIn("18.5 km", by_tag)
+                self.assertIn("RPE 7", by_tag)
+
+                by_note = browser.get("/activities", params={"range": "all", "q": "压心率"}).text
+                self.assertIn("共 1 条活动", by_note)
+
+                # Clearing all fields deletes the note cleanly
+                clear = browser.post(
+                    "/workout/notes",
+                    data={"key": "w1", "tags": "", "gear": "", "rpe": "", "note": ""},
+                    headers={"origin": "http://testserver"},
+                    follow_redirects=False,
+                )
+                self.assertEqual(clear.status_code, 303)
+                self.assertIsNone(store.workout_note("w1"))

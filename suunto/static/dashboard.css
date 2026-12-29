@@ -938,3 +938,37 @@ tr[id^="source-status-"]:target { background: rgba(56, 217, 245, 0.14); }
 .milestone-detail { font-size: .8rem; color: var(--muted); overflow-wrap: anywhere; }
 .milestone-detail a { color: var(--nav-fg); text-decoration: none; }
 .milestone-detail a:hover { color: var(--accent); text-decoration: underline; }
+
+/* Local Workout Notes, Tags & Gear */
+.workout-notes-form { display: grid; gap: .75rem; margin-top: .6rem; }
+.notes-fields-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: .65rem; }
+.workout-notes-form textarea {
+  width: 100%;
+  min-height: 4.5rem;
+  resize: vertical;
+  padding: .55rem .7rem;
+  border-radius: .45rem;
+  border: 1px solid var(--line);
+  background: rgba(6, 15, 24, 0.92);
+  color: var(--ink);
+  font: inherit;
+}
+.quick-tag-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.quick-tag-btn { padding: .24rem .6rem; min-height: 32px; font-size: .8rem; }
+.gear-mileage-bar { margin-top: .75rem; }
+.gear-mileage-bar a { color: var(--accent); text-decoration: none; }
+.gear-mileage-bar a:hover { text-decoration: underline; }
+.activity-note-badges { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .35rem; }
+.note-tag-chip, .note-gear-chip, .note-rpe-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: .12rem .48rem;
+  border-radius: .35rem;
+  font-size: .75rem;
+  text-decoration: none;
+  border: 1px solid var(--line);
+  background: rgba(8, 18, 28, 0.9);
+}
+.note-tag-chip { color: var(--accent); border-color: rgba(56, 217, 245, 0.35); }
+.note-gear-chip { color: var(--emerald); border-color: rgba(52, 235, 139, 0.35); }
+.note-rpe-chip { color: var(--amber); border-color: rgba(255, 139, 61, 0.35); font-family: var(--mono); }

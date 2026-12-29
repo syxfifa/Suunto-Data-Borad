@@ -348,6 +348,7 @@ def report_router(store, config, dashboard, mcp_state, retry_after, account_has_
     def workouts(request: Request, start: str = "", end: str = "",
                  page: Annotated[int, Query(ge=1)] = 1, sport: str = "", q: str = "",
                  km: str = "", minutes: str = "", tss: str = "",
+                 tag: str = "", gear: str = "",
                  sort: str = "date", order: str = "desc", return_to: str = ""):
         today = datetime.now(TZ).date()
         activity_span = store.query(
@@ -361,10 +362,14 @@ def report_router(store, config, dashboard, mcp_state, retry_after, account_has_
             SELECT DISTINCT coalesce(nullif(json_extract(payload, '$.activityName'), ''), '未标注运动类型') AS sport
             FROM records WHERE source='workouts' ORDER BY sport
         """)
-        search_state = {"sport": sport, "q": q, "km": km, "minutes": minutes, "tss": tss, "sort": sort, "order": order}
+        taxonomy = store.workout_taxonomy()
+        tag, gear = tag.strip(), gear.strip()
+        search_state = {"sport": sport, "q": q, "km": km, "minutes": minutes, "tss": tss,
+                        "tag": tag, "gear": gear, "sort": sort, "order": order}
         review_return = local_return(return_to, "/", "/training", "/sleep-recovery")
         range_filters = {**search_state, "return_to": review_return or ""}
         filters = {"filters": True, "activity_span": activity_span, "activity_types": activity_types,
+                   "workout_taxonomy": taxonomy,
                    "search": search_state, "review_return": review_return,
                    "activity_ranges": [(name, "/activities?" + urlencode({**range_filters, "range": key}), False)
                                        for key, (name, _, _) in presets.items()],
@@ -404,11 +409,13 @@ def report_router(store, config, dashboard, mcp_state, retry_after, account_has_
         finish = datetime.combine(last + timedelta(days=1), clock_time.min, TZ) if last else None
         count, page, pages, rows, keys, names = workout_page(
             store, begin, finish, page, sport=sport, search=q.strip(), sort=sort, order=order,
+            tag=tag, gear=gear,
             minimums={"distance": km * 1000 if km is not None else None,
                       "duration": minutes * 60 if minutes is not None else None, "tss": tss})
+        activity_notes = store.workout_notes_map(keys)
         summary = empty_action = None
         if count == 0:
-            if sport or q.strip() or any(value is not None for value in (km, minutes, tss)):
+            if sport or q.strip() or tag or gear or any(value is not None for value in (km, minutes, tss)):
                 summary, empty_action = "没有符合筛选条件的活动。", (activity_link(first or "", last or ""), "清除活动筛选")
         until = min(finish, datetime.now(TZ)) if finish else datetime.now(TZ)
         notice = None
@@ -426,6 +433,7 @@ def report_router(store, config, dashboard, mcp_state, retry_after, account_has_
         filter_values = {"start": first or "", "end": last or "", **search_state,
                          "return_to": filters["review_return"] or ""}
         labels = {"start": "起始", "end": "截止", "sport": "运动类型", "q": "关键词",
+                  "tag": "标签", "gear": "装备",
                   "km": "最短距离 km", "minutes": "最短时长 分钟", "tss": "最低 TSS",
                   "sort": "排序", "order": "方向"}
         sort_labels = {"distance": "距离", "duration": "时长", "tss": "TSS", "asc": "从小到大"}
@@ -442,7 +450,8 @@ def report_router(store, config, dashboard, mcp_state, retry_after, account_has_
                    for index, key in enumerate(keys)]
         return dashboard(request, "运动活动", **filters, start=first, end=last, detail_links=details,
                          headings=("北京时间", "运动类型", "距离（km）", "时长（分钟）", "平均心率", "训练效果 PTE"),
-                         rows=rows, activity_keys=keys, activity_names=names, result_count=count, page=page, pages=pages,
+                         rows=rows, activity_keys=keys, activity_names=names, activity_notes=activity_notes,
+                         result_count=count, page=page, pages=pages,
                          empty_message=summary, empty_action=empty_action, active_filters=active_filters,
                          export_query=export_query, activities_notice=notice,
                          activity_view={key: str(value) for key, value in activity_view.items()})
@@ -481,10 +490,31 @@ def report_router(store, config, dashboard, mcp_state, retry_after, account_has_
         key_labels = ("距离（km）", "时长（分钟）", "平均配速（min/km）", "平均速度（km/h）", "平均心率（bpm）", "TSS")
         return dashboard(request, row.get("workoutName") or sport_name(row), workout=row, workout_id=id,
                          workout_at=found[0]["occurred_at"],
+                         workout_note=store.workout_note(id),
+                         workout_taxonomy=store.workout_taxonomy(),
+                         note_saved=request.query_params.get("saved") == "1",
                          metrics={key: metrics[key] for key in key_labels if key in metrics},
                          extra_metrics={key: value for key, value in metrics.items() if key not in key_labels},
                          workout_return=back, compare_url=compare_url, recommended_url=recommended_url,
                          charts=intensity_charts(row), optional_metrics=optional)
+
+    @router.post("/workout/notes")
+    def save_workout_notes(key: Annotated[str, Form()], tags: Annotated[str, Form()] = "",
+                           gear: Annotated[str, Form()] = "", rpe: Annotated[str, Form()] = "",
+                           note: Annotated[str, Form()] = "", return_to: Annotated[str, Form()] = ""):
+        found = store.query("SELECT 1 FROM records WHERE source='workouts' AND record_key=? LIMIT 1", (key,))
+        if not found:
+            raise HTTPException(404, "找不到该活动。")
+        try:
+            store.save_workout_note(key, tags=tags, gear=gear, rpe=rpe.strip() or None, note=note,
+                                    updated_at=datetime.now(TZ).isoformat(timespec="seconds"))
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        back = local_return(return_to, "/activities", "/compare", "/sleep-recovery", "/")
+        params = {"id": key, "saved": "1"}
+        if back:
+            params["return_to"] = back
+        return RedirectResponse("/workout?" + urlencode(params) + "#workout-notes", 303)
 
     @router.get("/sleep-recovery")
     def sleep_recovery(request: Request, days: Annotated[int, Query(ge=7, le=90)] = 28,

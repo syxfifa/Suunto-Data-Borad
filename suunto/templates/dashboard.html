@@ -159,10 +159,12 @@
   {% endfor %}
   <label>运动类型<select name="sport"><option value="">全部</option>{% for item in activity_types %}<option {% if item.sport == search.sport %}selected{% endif %}>{{ item.sport }}</option>{% endfor %}</select></label>
   </div>
-  <details class="advanced-filters" {% if search.q or search.km or search.minutes or search.tss or search.sort != 'date' or search.order != 'desc' %}open{% endif %}>
+  <details class="advanced-filters" {% if search.q or search.km or search.minutes or search.tss or search.tag or search.gear or search.sort != 'date' or search.order != 'desc' %}open{% endif %}>
   <summary>高级筛选与排序</summary>
   <div class="advanced-fields">
-  <label>名称或描述<input name="q" value="{{ search.q }}"></label>
+  <label>名称、笔记或标签<input name="q" value="{{ search.q }}"></label>
+  <label>训练标签<select name="tag"><option value="">全部</option>{% for t in workout_taxonomy.tags %}<option value="{{ t }}" {% if t == search.tag %}selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>
+  <label>装备 / 跑鞋<select name="gear"><option value="">全部</option>{% for g in workout_taxonomy.gears %}<option value="{{ g.name }}" {% if g.name == search.gear %}selected{% endif %}>{{ g.name }}（{{ g.km }} km）</option>{% endfor %}</select></label>
   {% for key, label in [('km', '最短距离（km）'), ('minutes', '最短时长（分钟）'), ('tss', '最低 TSS')] %}
   <label>{{ label }}<input type="number" min="0" step="any" name="{{ key }}" value="{{ search[key] if search[key] is not none else '' }}"></label>
   {% endfor %}
@@ -172,6 +174,16 @@
   </details>
   <button type="submit" class="filter-apply">应用筛选</button>
 </form>
+{% if workout_taxonomy is defined and workout_taxonomy.gears %}
+<details class="gear-mileage-bar">
+  <summary>装备累计里程（{{ workout_taxonomy.gears|length }} 件）</summary>
+  <ul class="hud-sport-breakdown" aria-label="装备累计里程">
+    {% for g in workout_taxonomy.gears %}
+    <li><a href="/activities?range=all&amp;gear={{ g.name|urlencode }}"><strong>{{ g.name }}</strong></a> <span>{{ g.km }} km · {{ g.n }} 次</span></li>
+    {% endfor %}
+  </ul>
+</details>
+{% endif %}
 {% if activity_view is defined %}{{ remember_view('activity', activity_view) }}{% endif %}
 
 </section>
@@ -384,11 +396,19 @@
       {% else %}{{ cell if cell is not none and cell != '' else '—' }}{% endif %}
       {% if meta and loop.first %}<div class="meta">最近更新 {{ local_time(meta.modified) }}</div>{% endif %}</td>{% endfor %}
       {% if activity_keys is defined %}
+      {% set note_item = activity_notes.get(activity_keys[loop.index0]) if activity_notes is defined else none %}
       <td role="cell" class="activity-detail">
         <a href="{{ detail_links[loop.index0] }}">查看详情</a>
         <label class="compare-pick" hidden><input type="checkbox" data-compare-id="{{ activity_keys[loop.index0] }}" data-sport="{{ row[1] or '未标注运动类型' }}" data-date="{{ row[0][:16]|replace('T', ' ') if row[0] else '日期未知' }}"
           data-activity-name="{{ activity_names[loop.index0] or '' }}" data-distance="{{ row[2] if row[2] is not none else '' }}"
           aria-label="选择活动进行对比 {{ activity_names[loop.index0] or '' }} {{ row[0] or '' }}">对比</label>
+        {% if note_item %}
+        <div class="activity-note-badges">
+          {% for t in note_item.tags %}<a class="note-tag-chip" href="/activities?range=all&amp;tag={{ t|urlencode }}">{{ t }}</a>{% endfor %}
+          {% if note_item.gear %}<a class="note-gear-chip" href="/activities?range=all&amp;gear={{ note_item.gear|urlencode }}">{{ note_item.gear }}</a>{% endif %}
+          {% if note_item.rpe is not none %}<span class="note-rpe-chip">RPE {{ note_item.rpe }}</span>{% endif %}
+        </div>
+        {% endif %}
       </td>
       {% endif %}
       {% if route_maps is defined %}

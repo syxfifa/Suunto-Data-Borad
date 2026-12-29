@@ -100,7 +100,26 @@ CREATE TABLE IF NOT EXISTS removed_routes (
 CREATE TABLE IF NOT EXISTS route_absences (
     record_key TEXT PRIMARY KEY
 );
+CREATE TABLE IF NOT EXISTS workout_notes (
+    record_key TEXT PRIMARY KEY,
+    tags TEXT NOT NULL DEFAULT '',
+    gear TEXT NOT NULL DEFAULT '',
+    rpe INTEGER,
+    note TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL
+);
 """
+
+
+def normalize_tags(raw):
+    text = (raw or "").replace("，", ",").replace("、", ",").replace(";", ",").replace("；", ",")
+    seen, ordered = set(), []
+    for part in text.split(","):
+        tag = part.strip()[:24]
+        if tag and tag.casefold() not in seen:
+            seen.add(tag.casefold())
+            ordered.append(tag)
+    return ordered
 
 
 def encode(value):
@@ -483,3 +502,92 @@ class Store:
                 GROUP BY source
                 """),
         }
+
+    def workout_note(self, record_key):
+        rows = self.query(
+            "SELECT record_key, tags, gear, rpe, note, updated_at FROM workout_notes WHERE record_key=?",
+            (record_key,),
+        )
+        if not rows:
+            return None
+        row = rows[0]
+        tags = normalize_tags(row["tags"])
+        return {
+            "record_key": row["record_key"],
+            "tags": tags,
+            "tags_text": ", ".join(tags),
+            "gear": row["gear"],
+            "rpe": row["rpe"],
+            "note": row["note"],
+            "updated_at": row["updated_at"],
+        }
+
+    def workout_notes_map(self, record_keys):
+        keys = [key for key in record_keys if key]
+        if not keys:
+            return {}
+        placeholders = ",".join("?" for _ in keys)
+        rows = self.query(
+            f"SELECT record_key, tags, gear, rpe, note, updated_at FROM workout_notes WHERE record_key IN ({placeholders})",
+            keys,
+        )
+        result = {}
+        for row in rows:
+            tags = normalize_tags(row["tags"])
+            result[row["record_key"]] = {
+                "tags": tags,
+                "tags_text": ", ".join(tags),
+                "gear": row["gear"],
+                "rpe": row["rpe"],
+                "note": row["note"],
+                "updated_at": row["updated_at"],
+            }
+        return result
+
+    def save_workout_note(self, record_key, *, tags="", gear="", rpe=None, note="", updated_at=None):
+        clean_tags = normalize_tags(tags)
+        clean_gear = (gear or "").strip()[:60]
+        clean_note = (note or "").strip()[:2000]
+        clean_rpe = None
+        if rpe not in (None, ""):
+            val = int(rpe)
+            if not 1 <= val <= 10:
+                raise ValueError("RPE 必须在 1 到 10 之间。")
+            clean_rpe = val
+        with self.connect() as db:
+            if not clean_tags and not clean_gear and clean_rpe is None and not clean_note:
+                db.execute("DELETE FROM workout_notes WHERE record_key=?", (record_key,))
+                return None
+            stamp = updated_at or datetime.now(timezone.utc).isoformat(timespec="seconds")
+            db.execute(
+                """
+                INSERT INTO workout_notes (record_key, tags, gear, rpe, note, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(record_key) DO UPDATE SET
+                    tags=excluded.tags, gear=excluded.gear, rpe=excluded.rpe,
+                    note=excluded.note, updated_at=excluded.updated_at
+                """,
+                (record_key, ",".join(clean_tags), clean_gear, clean_rpe, clean_note, stamp),
+            )
+        return self.workout_note(record_key)
+
+    def workout_taxonomy(self):
+        tag_counts = {}
+        for row in self.query("SELECT tags FROM workout_notes WHERE tags!=''"):
+            for tag in normalize_tags(row["tags"]):
+                tag_counts[tag] = tag_counts.get(tag, 0) + 1
+        gears = self.query("""
+            SELECT wn.gear AS name,
+                   count(*) AS n,
+                   round(coalesce(sum(
+                       CASE WHEN json_type(r.payload, '$.totalDistance') IN ('real','integer')
+                            THEN CAST(json_extract(r.payload, '$.totalDistance') AS REAL) ELSE 0 END
+                   ), 0) / 1000.0, 1) AS km
+            FROM workout_notes wn
+            JOIN records r ON r.source='workouts' AND r.record_key=wn.record_key
+            WHERE wn.gear!=''
+            GROUP BY wn.gear
+            ORDER BY km DESC, n DESC, wn.gear ASC
+        """)
+        tags = [tag for tag, _ in sorted(tag_counts.items(), key=lambda pair: (-pair[1], pair[0]))]
+        return {"tags": tags, "gears": gears}

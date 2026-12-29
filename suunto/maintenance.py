@@ -24,7 +24,7 @@ BACKUP_STATUS = "backup-status.json"
 DRILL_STATUS = "restore-drill-status.json"
 KNOWN_TABLES = {"records", "cursors", "sync_runs", "sync_errors", "coverage", "backfill",
                 "sync_failures", "sync_windows", "sync_queue", "source_success",
-                "workout_details", "removed_routes", "route_absences", "sync_reviews"}
+                "workout_details", "workout_notes", "removed_routes", "route_absences", "sync_reviews"}
 
 
 @contextmanager

@@ -73,16 +73,25 @@ def workout_sql(metric):
             f"AND abs(CAST({value} AS REAL))<=1.7976931348623157e308 THEN {value} END")
 
 
-def workout_filter(where, parameters, sport="", search="", minimums=None):
+def workout_filter(where, parameters, sport="", search="", minimums=None, *, tag="", gear=""):
     if sport == "未标注运动类型":
         where += " AND coalesce(json_extract(payload, '$.activityName'), '')=''"
     elif sport:
         where += " AND json_extract(payload, '$.activityName')=?"
         parameters.append(sport)
     if search:
-        where += " AND instr(lower(coalesce(json_extract(payload, '$.workoutName'), '') || ' ' || " \
-                 "coalesce(json_extract(payload, '$.description'), '')), lower(?))>0"
-        parameters.append(search)
+        where += " AND (instr(lower(coalesce(json_extract(payload, '$.workoutName'), '') || ' ' || " \
+                 "coalesce(json_extract(payload, '$.description'), '')), lower(?))>0 " \
+                 "OR EXISTS (SELECT 1 FROM workout_notes wn WHERE wn.record_key=records.record_key " \
+                 "AND instr(lower(wn.tags || ' ' || wn.gear || ' ' || wn.note), lower(?))>0))"
+        parameters.extend((search, search))
+    if tag:
+        where += " AND EXISTS (SELECT 1 FROM workout_notes wn WHERE wn.record_key=records.record_key " \
+                 "AND instr(',' || lower(wn.tags) || ',', ',' || lower(?) || ',')>0)"
+        parameters.append(tag)
+    if gear:
+        where += " AND EXISTS (SELECT 1 FROM workout_notes wn WHERE wn.record_key=records.record_key AND wn.gear=?)"
+        parameters.append(gear)
     for metric, value in (minimums or {}).items():
         if metric in WORKOUT_FILTERS and value is not None:
             where += f" AND ({workout_sql(metric)})>=?"
@@ -91,8 +100,9 @@ def workout_filter(where, parameters, sport="", search="", minimums=None):
 
 
 def workout_page(store, start, end, page, size=50, *, sport="", search="", minimums=None,
-                 sort="date", order="desc"):
-    where, parameters = workout_filter(*record_filter("workouts", start, end), sport, search, minimums)
+                 sort="date", order="desc", tag="", gear=""):
+    where, parameters = workout_filter(*record_filter("workouts", start, end), sport, search, minimums,
+                                       tag=tag, gear=gear)
     count = store.query(f"SELECT count(*) AS n FROM records WHERE {where}", parameters)[0]["n"]
     pages = max(1, (count + size - 1) // size)
     page = min(page, pages)

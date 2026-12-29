@@ -11,8 +11,9 @@ from fastapi.responses import RedirectResponse
 
 from .reports import (acwr_series, aerobic_efficiency_series, aurora_week, daily_report, dates,
                       grouped_totals, hr_zone_distribution, intensity_charts, longest_streak, midnight,
-                      period_summary, pmc_series, resolved_sleep_day, sleep_day_breakdown,
-                      sleep_range_breakdown, sleep_sessions, sport_counts, sport_name, weekly_progress,
+                      period_block_comparison, period_summary, pmc_series, recovery_baselines,
+                      resolved_sleep_day, sleep_day_breakdown, sleep_range_breakdown, sleep_sessions,
+                      sport_breakdown, sport_counts, sport_name, training_milestones, weekly_progress,
                       wellness)
 from .sync import TZ
 from .views import (covers, local_return, lower_bound, numeric, records, summary, workout_chart,
@@ -146,12 +147,13 @@ def report_router(store, config, dashboard, mcp_state, retry_after, account_has_
         preferences = config.read()
         intervals = store.coverage("workouts")
         review_workouts = records(store, "workouts", midnight(review_start), query_end)
+        review_recovery = records(store, "recovery", midnight(review_start - timedelta(days=14)), query_end)
         snapshots, review_charts = aurora_week(
             review_start, chosen, today.date(),
             review_workouts,
             records(store, "sleep", midnight(review_start - timedelta(days=1)), today if review_end >= today.date()
                     else midnight(review_end + timedelta(days=2))),
-            records(store, "recovery", midnight(review_start), query_end),
+            review_recovery,
             intervals, preferences.get("wellness_fields", {}),
             preferences.get("sleep_stage_unit", "seconds"),
         )
@@ -168,6 +170,7 @@ def report_router(store, config, dashboard, mcp_state, retry_after, account_has_
         back = "/?" + urlencode({"day": chosen, "overview": overview, **view_args}) + "#aurora-review"
         add_review_links(review_charts[1], "", back, today.date())
         selected = snapshots[(chosen - review_start).days]
+        selected["baselines"] = recovery_baselines(review_recovery, chosen, preferences.get("wellness_fields", {}))
         selected_end = min(today, midnight(chosen + timedelta(days=1)))
         selected_begin = midnight(chosen)
         selected.update(period_summary(review_workouts, selected_begin, selected_end, intervals))
@@ -190,8 +193,11 @@ def report_router(store, config, dashboard, mcp_state, retry_after, account_has_
         previous_end = today - timedelta(days=7)
         previous_rows = records(store, "workouts", previous_start, previous_end)
         week = weekly_progress(data, previous_rows, midnight(week_start), today, intervals)
+        week_rows = [(at, row) for at, row in data if at[:10] >= week_start.isoformat()]
+        week_sports = sport_breakdown(week_rows, week["covered"])
         period = period_summary(data, midnight(summary_start), today, intervals)
         data = [(at, row) for at, row in data if at[:10] >= summary_start.isoformat()]
+        period_sports = sport_breakdown(data, period["covered"])
         prior = period_summary(previous_rows, previous_start, previous_end, intervals) if overview == "week" else None
         period_links = [(name, "/?" + urlencode({"day": chosen, "overview": key, **view_args}) + "#overview-summary", key == overview)
                         for key, (name, _) in periods.items()]
@@ -228,7 +234,8 @@ def report_router(store, config, dashboard, mcp_state, retry_after, account_has_
                          for path in ("/training", "/sleep-recovery")
                      },
                      "needs_connection": needs_connection, "existing_data": existing_data, "returning_user": returning_user,
-                     "sports": sport_counts(data), "last_sync": stats["last_success_at"],
+                     "sports": sport_counts(data), "week_sports": week_sports, "period_sports": period_sports,
+                     "last_sync": stats["last_success_at"],
                      "sync_warning": warning, "freshness": store.home_sources(SOURCE_LABELS, stats["source_success"]),
                      "weekly_goal": preferences.get("weekly_km"), "review_days": snapshots,
                      "selected": selected, "week_from": review_start,
@@ -260,7 +267,7 @@ def report_router(store, config, dashboard, mcp_state, retry_after, account_has_
         weekly = period == "week" or (period != "day" and window["length"] >= 365)
         coverage = store.coverage("workouts")
         first = first_day.isoformat()
-        context_start = first_day - timedelta(days=84) if advanced else first_day
+        context_start = min(first_day - timedelta(days=84) if advanced else first_day, last_day - timedelta(days=55))
         rows = records(store, "workouts", midnight(context_start), window["end_at"])
         sports = {sport_name(row) for _, row in rows}
         if sport and sport not in sports:
@@ -301,6 +308,16 @@ def report_router(store, config, dashboard, mcp_state, retry_after, account_has_
         if not advanced:
             analysis_args["analysis"] = "advanced"
         range_summary = period_summary(current, midnight(first_day), window["end_at"], coverage)
+        block_comparison = period_block_comparison(history, last_day, coverage, block_days=28)
+        m_where, m_params = workout_filter("source='workouts'", [], sport=sport)
+        milestone_rows = [
+            (item["occurred_at"], json.loads(item["payload"]), item["record_key"])
+            for item in store.query(
+                f"SELECT occurred_at, payload, record_key FROM records WHERE {m_where} ORDER BY occurred_at, record_key",
+                m_params,
+            )
+        ]
+        milestones = training_milestones(milestone_rows, sport=sport, return_to=back + "#training-blocks")
         notice = data_notice(
             store, "workouts", midnight(first_day), window["end_at"], covered=range_summary["covered"],
             has_records=current, missing_metric=any(range_summary[key] is None for key in ("km", "minutes")),
@@ -316,6 +333,7 @@ def report_router(store, config, dashboard, mcp_state, retry_after, account_has_
                          report=report, training_totals=totals, report_links=report_links,
                          open_week=open_week, remembered_scopes=remembered_scopes,
                          range_summary=range_summary, range_notice=notice,
+                         block_comparison=block_comparison, milestones=milestones,
                          streak=longest_streak(current), training_mix=sport_counts(current))
 
     @router.get("/activities")

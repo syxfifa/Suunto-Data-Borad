@@ -41,6 +41,15 @@ def sport_counts(rows):
     return Counter(sport_name(item) for _, item in rows).most_common()
 
 
+def sport_breakdown(rows, covered):
+    grouped = defaultdict(list)
+    for item in rows:
+        grouped[sport_name(item[1])].append(item)
+    items = [{"name": name, **period_totals(entries, covered)} for name, entries in grouped.items()]
+    items.sort(key=lambda item: (-(item["minutes"] or 0), -(item["km"] or 0), -(item["n"] or 0), item["name"]))
+    return items
+
+
 def period_totals(rows, covered):
     vals = [workout_value(row, "tss") for _, row in rows]
     known = bool(rows) or covered
@@ -386,6 +395,153 @@ def aerobic_efficiency_series(rows, weekly, first, last, sport=""):
         "sport": target_sport, "count": len(selected),
         "latest": non_null[-1], "average": round(mean(non_null), 2), "delta": delta,
     }
+
+
+def recovery_baselines(recovery, target_day, fields, *, window_days=14, min_samples=3):
+    """Compare target_day HRV and resting HR against the preceding rolling median baseline."""
+    start = (target_day - timedelta(days=window_days)).isoformat()
+    end = target_day.isoformat()
+    result = {"hrv": None, "resting_hr": None}
+    for key, digits, good_dir, threshold in (
+        ("hrv", 1, 1, 3.0),
+        ("resting_hr", 0, -1, 2.0),
+    ):
+        by_day = values_by_day(recovery, key, fields)
+        today_vals = by_day.get(end)
+        if not today_vals:
+            continue
+        baseline_days = [median(vals) for day_key, vals in by_day.items() if start <= day_key < end and vals]
+        if len(baseline_days) < min_samples:
+            continue
+        today_val = median(today_vals)
+        base_val = median(baseline_days)
+        delta = today_val - base_val
+        if digits == 0:
+            base_out = round(base_val)
+            delta_out = round(today_val) - base_out
+        else:
+            base_out = round(base_val, digits)
+            delta_out = round(today_val - base_val, digits)
+        band = max(threshold, abs(base_val) * 0.08) if key == "hrv" else threshold
+        if delta_out >= band:
+            label, tone = ("高于基线", "good") if good_dir > 0 else ("高于基线", "warn")
+        elif delta_out <= -band:
+            label, tone = ("低于基线", "warn") if good_dir > 0 else ("低于基线", "good")
+        else:
+            label, tone = "接近基线", "neutral"
+        result[key] = {
+            "baseline": base_out,
+            "delta": delta_out,
+            "samples": len(baseline_days),
+            "window": window_days,
+            "label": label,
+            "tone": tone,
+        }
+    return result
+
+
+def period_block_comparison(rows, end_day, coverage, *, block_days=28):
+    """Compare the latest block ending on end_day with the immediately preceding block."""
+    curr_start = end_day - timedelta(days=block_days - 1)
+    prev_end = curr_start - timedelta(days=1)
+    prev_start = prev_end - timedelta(days=block_days - 1)
+    current = period_summary(rows, midnight(curr_start), midnight(end_day + timedelta(days=1)), coverage)
+    previous = period_summary(rows, midnight(prev_start), midnight(prev_end + timedelta(days=1)), coverage)
+    if not current["n"] and not previous["n"] and not current["covered"] and not previous["covered"]:
+        return None
+    metrics = []
+    for key, label, unit, digits in (
+        ("minutes", "总时长", "分钟", 1),
+        ("km", "总距离", "km", 2),
+        ("climb", "总爬升", "m", 0),
+        ("tss", "总负荷", "TSS", 0),
+        ("n", "活动次数", "次", 0),
+    ):
+        cur_val, prev_val = current[key], previous[key]
+        delta = pct = None
+        if cur_val is not None and prev_val is not None:
+            raw_delta = cur_val - prev_val
+            delta = round(raw_delta) if digits == 0 else round(raw_delta, digits)
+            if prev_val > 0:
+                pct = round((cur_val - prev_val) / prev_val * 100)
+        metrics.append({
+            "key": key, "label": label, "unit": unit,
+            "current": cur_val, "previous": prev_val,
+            "delta": delta, "pct": pct,
+        })
+    return {
+        "block_days": block_days,
+        "current": {"start": curr_start.isoformat(), "end": end_day.isoformat(), **current},
+        "previous": {"start": prev_start.isoformat(), "end": prev_end.isoformat(), **previous},
+        "metrics": metrics,
+    }
+
+
+def training_milestones(keyed_rows, *, sport="", return_to=""):
+    """Extract all-time observed single-session and weekly milestones from local records."""
+    if not keyed_rows:
+        return []
+    milestones = []
+    single_specs = (
+        ("distance", "单次最长距离", "km", 1000, 2),
+        ("ascent", "单次最大爬升", "m", 1, 0),
+        ("duration", "单次最长时长", "分钟", 60, 1),
+        ("tss", "单次最高负荷", "TSS", 1, 0),
+    )
+    for metric, label, unit, divisor, digits in single_specs:
+        best = None
+        for at, row, key in keyed_rows:
+            raw = workout_value(row, metric)
+            if raw is None or raw <= 0:
+                continue
+            if best is None or raw > best[0] or (raw == best[0] and at > best[1]):
+                best = (raw, at, row, key)
+        if best:
+            raw, at, row, key = best
+            val = round(raw / divisor) if digits == 0 else round(raw / divisor, digits)
+            name = row.get("workoutName") or sport_name(row)
+            link = "/workout?" + urlencode({"id": key, "return_to": return_to}) if key else None
+            milestones.append({
+                "label": label, "value": val, "unit": unit,
+                "date": at[:10], "detail": f"{name} · {at[:10]}", "link": link,
+            })
+
+    weeks = defaultdict(lambda: {"minutes": 0.0, "climb": 0.0, "km": 0.0, "n": 0})
+    for at, row, _ in keyed_rows:
+        day = date.fromisoformat(at[:10])
+        monday = day - timedelta(days=day.weekday())
+        bucket = weeks[monday]
+        bucket["n"] += 1
+        dur = workout_value(row, "duration")
+        if dur is not None and dur > 0:
+            bucket["minutes"] += dur / 60
+        asc = workout_value(row, "ascent")
+        if asc is not None and asc > 0:
+            bucket["climb"] += asc
+        dist = workout_value(row, "distance")
+        if dist is not None and dist > 0:
+            bucket["km"] += dist / 1000
+
+    for field, label, unit, digits in (
+        ("minutes", "单周最高时长", "分钟", 1),
+        ("climb", "单周最高爬升", "m", 0),
+    ):
+        candidates = [(val[field], monday, val) for monday, val in weeks.items() if val[field] > 0]
+        if not candidates:
+            continue
+        best_val, monday, stats = max(candidates, key=lambda item: (item[0], item[1]))
+        sunday = monday + timedelta(days=6)
+        val_out = round(best_val) if digits == 0 else round(best_val, digits)
+        link = "/activities?" + urlencode({
+            "start": monday.isoformat(), "end": sunday.isoformat(), "sport": sport, "return_to": return_to,
+        })
+        milestones.append({
+            "label": label, "value": val_out, "unit": unit,
+            "date": monday.isoformat(),
+            "detail": f"{monday.isoformat()} 周 · {stats['n']} 次活动",
+            "link": link,
+        })
+    return milestones
 
 
 def longest_streak(rows):

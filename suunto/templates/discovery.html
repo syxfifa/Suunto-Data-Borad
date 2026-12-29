@@ -81,10 +81,23 @@
             </div>
           </div>
           {% if selected.hrv is not none or selected.resting_hr is not none %}
+          {% set base_hrv = selected.baselines.hrv if selected.baselines is defined else none %}
+          {% set base_rhr = selected.baselines.resting_hr if selected.baselines is defined else none %}
           <div class="hud-bio-pills">
-            {% if selected.hrv is not none %}<span class="hud-bio-pill">HRV: {{ amount(selected.hrv) }} ms</span>{% endif %}
-            {% if selected.resting_hr is not none %}<span class="hud-bio-pill">静息心率: {{ selected.resting_hr }} bpm</span>{% endif %}
+            {% if selected.hrv is not none %}
+            <span class="hud-bio-pill"{% if base_hrv %} title="{{ base_hrv.window }} 天中位基线 {{ amount(base_hrv.baseline) }} ms（{{ base_hrv.samples }} 天样本）"{% endif %}>
+              HRV: {{ amount(selected.hrv) }} ms{% if base_hrv %} <em class="bio-delta tone-{{ base_hrv.tone }}">{{ '%+.1f'|format(base_hrv.delta) if base_hrv.delta != base_hrv.delta|int else '%+d'|format(base_hrv.delta|int) }}</em>{% endif %}
+            </span>
+            {% endif %}
+            {% if selected.resting_hr is not none %}
+            <span class="hud-bio-pill"{% if base_rhr %} title="{{ base_rhr.window }} 天中位基线 {{ base_rhr.baseline }} bpm（{{ base_rhr.samples }} 天样本）"{% endif %}>
+              静息心率: {{ selected.resting_hr }} bpm{% if base_rhr %} <em class="bio-delta tone-{{ base_rhr.tone }}">{{ '%+d'|format(base_rhr.delta) }}</em>{% endif %}
+            </span>
+            {% endif %}
           </div>
+          {% if base_hrv or base_rhr %}
+          <p class="meta hud-baseline-note">14 天基线{% if base_hrv %} · HRV {{ amount(base_hrv.baseline) }} ms（{{ base_hrv.label }}）{% endif %}{% if base_rhr %} · 静息心率 {{ base_rhr.baseline }} bpm（{{ base_rhr.label }}）{% endif %}</p>
+          {% endif %}
           {% endif %}
         </div>
         <div class="hud-sleep-col">
@@ -190,6 +203,16 @@
       <p class="meta hud-delta-pill">较上周同期{% if week.delta.km is not none %} {{ '%+.2f'|format(week.delta.km) }} km ·{% endif %}
         {{ '%+d'|format(week.delta.n) }} 次（两周均截至周{{ '一二三四五六日'[week.delta.at.weekday()] }} {{ week.delta.at.strftime('%H:%M') }}）</p>
       {% else %}<p class="meta">两周同期的同步覆盖齐全后显示差值。</p>{% endif %}
+      {% if week_sports|length > 1 %}
+      <ul class="hud-sport-breakdown" aria-label="本周分项目训练拆解">
+        {% for item in week_sports %}
+        <li>
+          <strong>{{ item.name }}</strong>
+          <span>{% if item.km is not none and item.km > 0 %}{{ amount(item.km) }} km · {% endif %}{% if item.minutes is not none %}{{ amount(item.minutes) }} 分钟 · {% endif %}{{ item.n }} 次</span>
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
     </div>
     {% if weekly_goal and week.km is not none %}
     {% set goal_pct = [((week.km / weekly_goal) * 100)|round|int, 100]|min %}
@@ -274,11 +297,11 @@
     {% if period.km is not none %}<meter min="0" max="{{ weekly_goal }}" value="{{ [period.km, weekly_goal]|min }}" aria-label="每周距离目标进度"></meter>{% endif %}
   </div>
   {% endif %}
-  {% if prior or sports %}
+  {% if prior or period_sports %}
   <details>
     <summary>查看运动分布{% if prior %}与上周同期{% endif %}</summary>
     {% if prior %}<p>上周同期 {{ amount(prior.n) }} 次 · {{ amount(prior.km) }} km · {{ amount(prior.minutes) }} 分钟。{{ coverage_status(prior, [prior.km, prior.minutes]) }}</p>{% endif %}
-    {% if sports %}<ul class="sport-list">{% for name, count in sports %}<li><span>{{ name }}</span><span>{{ count }} 次</span></li>{% endfor %}</ul>{% endif %}
+    {% if period_sports %}<ul class="sport-list">{% for item in period_sports %}<li><span>{{ item.name }}</span><span>{{ item.n }} 次{% if item.km is not none and item.km > 0 %} · {{ amount(item.km) }} km{% endif %}{% if item.minutes is not none %} · {{ amount(item.minutes) }} 分钟{% endif %}{% if item.climb is not none and item.climb > 0 %} · 爬升 {{ amount(item.climb) }} m{% endif %}</span></li>{% endfor %}</ul>{% endif %}
   </details>
   {% endif %}
 </section>

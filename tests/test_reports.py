@@ -10,7 +10,8 @@ from fastapi.testclient import TestClient
 
 from suunto.reports import (acwr_series, aerobic_efficiency_series, aurora_week, compare_metrics,
                             daily_report, dates, hr_zone_distribution, intensity_charts, midnight,
-                            period_summary, pmc_series, weekly_progress, wellness)
+                            period_block_comparison, period_summary, pmc_series, recovery_baselines,
+                            sport_breakdown, training_milestones, weekly_progress, wellness)
 from suunto.store import Store
 from suunto.sync import Synchronizer, TZ
 from suunto.web import create_app
@@ -514,3 +515,83 @@ class ReportsTest(unittest.TestCase):
                 self.assertIn("心率区间分布（分钟）", html)
                 self.assertIn("有氧效率趋势 · Running（EF）", html)
                 self.assertIn("低 80.0% · 中 10.0% · 高 10.0%", html)
+
+    def test_p1_baselines_sport_breakdown_block_comparison_and_milestones(self):
+        # 1. 14-day HRV / RHR rolling baseline
+        target = date(2026, 2, 15)
+        recovery_rows = [
+            (f"2026-02-{d:02d}T07:00:00+08:00", {"entryData": {"HRVMs": 60, "RestingHRBpm": 50, "Balance": 0.72}})
+            for d in range(5, 15)
+        ] + [
+            ("2026-02-15T07:00:00+08:00", {"entryData": {"HRVMs": 68, "RestingHRBpm": 47, "Balance": 0.85}}),
+        ]
+        baselines = recovery_baselines(recovery_rows, target, {})
+        self.assertEqual(baselines["hrv"]["baseline"], 60.0)
+        self.assertEqual(baselines["hrv"]["delta"], 8.0)
+        self.assertEqual(baselines["hrv"]["tone"], "good")
+        self.assertEqual(baselines["resting_hr"]["baseline"], 50)
+        self.assertEqual(baselines["resting_hr"]["delta"], -3)
+        self.assertEqual(baselines["resting_hr"]["tone"], "good")
+
+        # 2. Multi-sport breakdown, 4-week block comparison, and all-time milestones
+        prev_block = ("2026-01-10T07:00:00+08:00", {
+            "activityName": "Running", "workoutName": "冬训长跑", "totalDistance": 15000,
+            "totalTimeSeconds": 5400, "summary": {"ascent": 240}, "tss": 95,
+        })
+        curr_run = ("2026-02-10T07:00:00+08:00", {
+            "activityName": "Running", "workoutName": "半马测试", "totalDistance": 21100,
+            "totalTimeSeconds": 6300, "summary": {"ascent": 320}, "tss": 135,
+        })
+        curr_ride = ("2026-02-12T07:00:00+08:00", {
+            "activityName": "Cycling", "workoutName": "爬坡骑行", "totalDistance": 60000,
+            "totalTimeSeconds": 7200, "summary": {"ascent": 980}, "tss": 140,
+        })
+        breakdown = sport_breakdown([curr_run, curr_ride], True)
+        self.assertEqual([item["name"] for item in breakdown], ["Cycling", "Running"])
+        self.assertEqual(breakdown[0]["km"], 60.0)
+        self.assertEqual(breakdown[1]["km"], 21.1)
+
+        coverage = [{"start_at": "2025-12-01T00:00:00+08:00", "end_at": "2026-02-16T00:00:00+08:00"}]
+        blocks = period_block_comparison([prev_block, curr_run, curr_ride], target, coverage, block_days=28)
+        self.assertIsNotNone(blocks)
+        by_key = {item["key"]: item for item in blocks["metrics"]}
+        self.assertEqual(by_key["n"]["current"], 2)
+        self.assertEqual(by_key["n"]["previous"], 1)
+        self.assertEqual(by_key["n"]["pct"], 100)
+        self.assertEqual(by_key["km"]["current"], 81.1)
+        self.assertEqual(by_key["km"]["previous"], 15.0)
+
+        milestones = training_milestones([
+            (prev_block[0], prev_block[1], "k1"),
+            (curr_run[0], curr_run[1], "k2"),
+            (curr_ride[0], curr_ride[1], "k3"),
+        ])
+        by_label = {item["label"]: item for item in milestones}
+        self.assertEqual(by_label["单次最长距离"]["value"], 60.0)
+        self.assertIn("/workout?id=k3", by_label["单次最长距离"]["link"])
+        self.assertEqual(by_label["单次最大爬升"]["value"], 980)
+        self.assertEqual(by_label["单周最高时长"]["value"], 225.0)
+
+        # 3. End-to-end rendering on / and /training
+        with TemporaryDirectory() as directory:
+            store = Store(directory)
+            store.initialize()
+            run = store.start("fixture", "2026-02-15T10:00:00+08:00")
+            store.commit(run, "recovery", [(f"r{i}", at, data) for i, (at, data) in enumerate(recovery_rows)])
+            store.commit(run, "workouts", [
+                ("k1", prev_block[0], prev_block[1]),
+                ("k2", curr_run[0], curr_run[1]),
+                ("k3", curr_ride[0], curr_ride[1]),
+            ])
+            with TestClient(create_app(directory)) as browser:
+                home = browser.get("/", params={"day": "2026-02-15"}).text
+                self.assertIn("14 天基线", home)
+                self.assertIn("HRV 60 ms（高于基线）", home)
+                self.assertIn("静息心率 50 bpm（低于基线）", home)
+
+                training_html = browser.get("/training", params={
+                    "start": "2026-02-01", "end": "2026-02-15", "chart_view": "table",
+                }).text
+                self.assertIn("周期对比（近 4 周 vs 前 4 周）", training_html)
+                self.assertIn("历史个人里程碑", training_html)
+                self.assertIn("爬坡骑行", training_html)

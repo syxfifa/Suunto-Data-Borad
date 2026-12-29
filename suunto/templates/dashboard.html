@@ -253,6 +253,57 @@
 {% endif %}
 {% endif %}
 {% if show_period and not report_window.error %}
+{% if block_comparison or milestones %}
+<div id="training-blocks" class="training-blocks">
+  {% if block_comparison %}
+  <section class="hud-panel" aria-labelledby="block-compare-title">
+    <div class="section-heading hud-card-header">
+      <h2 id="block-compare-title">周期对比（近 4 周 vs 前 4 周）</h2>
+      <span class="meta">{{ block_comparison.current.start }} 至 {{ block_comparison.current.end }}</span>
+    </div>
+    <p class="meta">对比区间：前 4 周 {{ block_comparison.previous.start }} 至 {{ block_comparison.previous.end }}{% if sport %} · 仅限 {{ sport }}{% endif %}</p>
+    <div class="table-scroll" role="region" tabindex="0" aria-label="近 4 周与前 4 周对比">
+      <table>
+        <thead><tr><th scope="col">指标</th><th scope="col">近 4 周</th><th scope="col">前 4 周</th><th scope="col">环比变化</th></tr></thead>
+        <tbody>
+          {% for m in block_comparison.metrics %}
+          <tr>
+            <th scope="row">{{ m.label }}</th>
+            <td>{% if m.current is not none %}{{ m.current }} {{ m.unit }}{% else %}—{% endif %}</td>
+            <td>{% if m.previous is not none %}{{ m.previous }} {{ m.unit }}{% else %}—{% endif %}</td>
+            <td>
+              {% if m.delta is not none %}
+                <span class="block-delta{% if m.delta > 0 %} is-up{% elif m.delta < 0 %} is-down{% endif %}">
+                  {{ '%+g'|format(m.delta) }} {{ m.unit }}{% if m.pct is not none %}（{{ '%+d'|format(m.pct) }}%）{% endif %}
+                </span>
+              {% else %}—{% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  {% endif %}
+  {% if milestones %}
+  <section class="hud-panel" aria-labelledby="milestones-title">
+    <div class="section-heading hud-card-header">
+      <h2 id="milestones-title">历史个人里程碑{% if sport %} · {{ sport }}{% endif %}</h2>
+      <span class="meta">基于全部本地已同步活动</span>
+    </div>
+    <ul class="milestone-grid">
+      {% for item in milestones %}
+      <li class="milestone-card">
+        <span class="milestone-label">{{ item.label }}</span>
+        <strong class="milestone-value">{{ item.value }} <small>{{ item.unit }}</small></strong>
+        <span class="milestone-detail">{% if item.link %}<a href="{{ item.link }}">{{ item.detail }}</a>{% else %}{{ item.detail }}{% endif %}</span>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+</div>
+{% endif %}
 <div id="training-reports">
 <nav class="section-nav report-switch" aria-label="训练报告周期">
   <a href="{{ report_links.week }}"{% if report == 'week' %} aria-current="page"{% endif %}>周报</a>

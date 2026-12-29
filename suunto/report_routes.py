@@ -195,11 +195,21 @@ def report_router(store, config, dashboard, mcp_state, retry_after, account_has_
         week = weekly_progress(data, previous_rows, midnight(week_start), today, intervals)
         week_rows = [(at, row) for at, row in data if at[:10] >= week_start.isoformat()]
         week_sports = sport_breakdown(week_rows, week["covered"])
-        week_inline_chart = week_bar_chart(week_rows, week_start, day, selected_day=chosen)
-        selected_idx = (chosen - review_start).days
-        sleep_spark = sparkline_points([item["sleep"] for item in snapshots], selected_idx=selected_idx, width=156, height=46, pad=5)
+        rolling_start = chosen - timedelta(days=6)
+        rolling_workouts = records(store, "workouts", midnight(rolling_start), selected_end)
+        rolling_sleep = records(
+            store, "sleep", midnight(rolling_start - timedelta(days=1)),
+            today if chosen >= today.date() else midnight(chosen + timedelta(days=2)),
+        )
+        rolling_days, _ = aurora_week(
+            rolling_start, chosen, today.date(),
+            rolling_workouts, rolling_sleep, [], intervals,
+            preferences.get("wellness_fields", {}), preferences.get("sleep_stage_unit", "seconds"),
+        )
+        week_inline_chart = week_bar_chart(rolling_workouts, rolling_start, day, selected_day=chosen)
+        sleep_spark = sparkline_points([item["sleep"] for item in rolling_days], selected_idx=6, width=156, height=46, pad=5)
         training_sparks = {
-            metric: sparkline_points([item[metric] for item in snapshots], selected_idx=selected_idx, width=118, height=32, pad=4)
+            metric: sparkline_points([item[metric] for item in rolling_days], selected_idx=6, width=118, height=32, pad=4)
             for metric in ("km", "minutes", "tss")
         }
         period = period_summary(data, midnight(summary_start), today, intervals)

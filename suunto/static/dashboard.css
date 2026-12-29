@@ -553,14 +553,15 @@ main > section, .aurora-recovery, .aurora-training, .home-week, .chart-panel, .h
   align-items: center;
 }
 @media (min-width: 56rem) {
-  .hud-week-body { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); }
+  .hud-week-body { grid-template-columns: minmax(15rem, 0.72fr) minmax(0, 1.45fr); }
 }
 .hud-week-left { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .85rem; min-width: 0; }
 .hud-week-stats { min-width: 0; }
 .hud-week-chart { min-width: 0; }
-.hud-week-chart-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: .15rem; }
+.hud-week-chart-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: .2rem; }
 .hud-week-chart-head .meta { font-size: .75rem; }
-.hud-week-svg { width: 100%; height: auto; display: block; max-height: 8.6rem; }
+.hud-week-svg { width: 100%; height: auto; display: block; max-height: 11.8rem; }
+.week-axis { fill: #6e92aa; font-family: var(--mono); }
 .week-grid { stroke: rgba(143, 179, 201, 0.14); stroke-width: 1; stroke-dasharray: 2 3; }
 .week-bar-empty { fill: rgba(143, 179, 201, 0.18); }
 .week-val { fill: #d7eef8; font-family: var(--mono); font-weight: 700; }

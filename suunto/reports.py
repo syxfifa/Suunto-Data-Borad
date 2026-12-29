@@ -456,6 +456,8 @@ def week_bar_chart(rows, week_start, today, *, selected_day=None):
         scale_max = 15
     elif peak <= 10:
         scale_max = 10
+    elif peak <= 15:
+        scale_max = 15
     elif peak <= 20:
         scale_max = 20
     else:
@@ -464,13 +466,15 @@ def week_bar_chart(rows, week_start, today, *, selected_day=None):
 
     bars = []
     trend_pts = []
-    w, h, top_pad, bot_pad = 280.0, 88.0, 14.0, 8.0
-    usable_h = h - top_pad - bot_pad
-    col_w = w / 7.0
+    # SVG viewBox 0 0 360 124: left 28px for Y-axis ticks, plot x=32..354, y=20..88 (height 68)
+    plot_x0, plot_w = 32.0, 322.0
+    top_y, base_y = 20.0, 88.0
+    usable_h = base_y - top_y
+    col_w = plot_w / 7.0
     for idx, (d, val, cnt) in enumerate(zip(days, series, counts)):
         pct = round(min(100.0, (val / scale_max) * 100.0), 1) if scale_max > 0 and val > 0 else 0.0
-        cx = round(col_w * idx + col_w / 2.0, 1)
-        cy = round(h - bot_pad - (usable_h * pct / 100.0), 1)
+        cx = round(plot_x0 + col_w * idx + col_w / 2.0, 1)
+        cy = round(base_y - (usable_h * pct / 100.0), 1)
         bars.append({
             "date": d.isoformat(),
             "label": d.strftime("%m/%d"),
@@ -495,10 +499,17 @@ def week_bar_chart(rows, week_start, today, *, selected_day=None):
             mid_x = round((x0 + x1) / 2.0, 1)
             segs.append(f"C {mid_x},{y0} {mid_x},{y1} {x1},{y1}")
         trend_path = " ".join(segs)
+    y_ticks = [
+        {"label": str(scale_max), "y": top_y},
+        {"label": str(round(scale_max * 2 / 3)), "y": round(top_y + usable_h / 3, 1)},
+        {"label": str(round(scale_max / 3)), "y": round(top_y + usable_h * 2 / 3, 1)},
+        {"label": "0", "y": base_y},
+    ]
     return {
         "unit": unit,
         "scale_max": scale_max,
         "has_data": peak > 0,
+        "y_ticks": y_ticks,
         "bars": bars,
         "trend_path": trend_path,
         "trend_dots": [{"x": x, "y": y} for x, y, _ in trend_pts] if peak > 0 else [],

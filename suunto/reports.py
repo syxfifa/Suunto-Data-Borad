@@ -231,6 +231,163 @@ def acwr_series(rows, first, last, coverage):
     return chart("急慢性负荷比（ACWR）", labels, {"ACWR": ratio})
 
 
+def pmc_series(rows, first, last):
+    """Compute CTL (42d EMA), ATL (7d EMA), and TSB (CTL - ATL) from observed daily TSS."""
+    daily = defaultdict(list)
+    missing_tss = 0
+    for at, row in rows:
+        value = workout_value(row, "tss")
+        if value is not None and value >= 0:
+            daily[date.fromisoformat(at[:10])].append(value)
+        else:
+            missing_tss += 1
+    labels = [day.isoformat() for day in dates(first, last)]
+    if not daily:
+        empty = [None] * len(labels)
+        result = chart("体能 / 疲劳 / 状态（PMC）", labels, {"CTL 体能": empty, "ATL 疲劳": empty, "TSB 状态": empty})
+        result["hint"] = "CTL（42 日指数均值）· ATL（7 日指数均值）· TSB = CTL − ATL。需要活动包含 TSS 读数。"
+        return result, None
+    earliest_tss = min(daily)
+    walk_start = min(earliest_tss, first)
+    ctl = atl = 0.0
+    ctl_map, atl_map, tsb_map = {}, {}, {}
+    for day in dates(walk_start, last):
+        day_tss = sum(daily.get(day, ()))
+        ctl += (day_tss - ctl) / 42
+        atl += (day_tss - atl) / 7
+        if day >= earliest_tss:
+            ctl_map[day] = round(ctl, 1)
+            atl_map[day] = round(atl, 1)
+            tsb_map[day] = round(ctl - atl, 1)
+    span = dates(first, last)
+    ctl_vals = [ctl_map.get(day) for day in span]
+    atl_vals = [atl_map.get(day) for day in span]
+    tsb_vals = [tsb_map.get(day) for day in span]
+    result = chart("体能 / 疲劳 / 状态（PMC）", labels,
+                   {"CTL 体能": ctl_vals, "ATL 疲劳": atl_vals, "TSB 状态": tsb_vals})
+    result["hint"] = "CTL（42 日指数均值）· ATL（7 日指数均值）· TSB = CTL − ATL。缺 TSS 的活动在连续曲线中按 0 计。"
+    latest_day = next((day for day in reversed(span) if day in ctl_map), None)
+    if latest_day is None:
+        return result, None
+    latest_tsb = tsb_map[latest_day]
+    state = ("恢复新鲜（适合比赛或减量）" if latest_tsb > 5 else
+             "最佳适应区" if latest_tsb >= -10 else
+             "高负荷积累" if latest_tsb >= -25 else
+             "疲劳预警（注意恢复）")
+    return result, {
+        "date": latest_day.isoformat(), "ctl": ctl_map[latest_day],
+        "atl": atl_map[latest_day], "tsb": latest_tsb, "state": state,
+        "tss_days": len(daily), "missing_tss": missing_tss,
+    }
+
+
+def hr_zone_distribution(rows, weekly, first, last):
+    """Aggregate observed heart-rate zones into 80/20 polarized bands (Z1-Z2, Z3, Z4-Z5)."""
+    first_label = first - timedelta(days=first.weekday()) if weekly else first
+    step = 7 if weekly else 1
+    labels = []
+    offset = 0
+    while first_label + timedelta(days=offset) <= last:
+        labels.append((first_label + timedelta(days=offset)).isoformat())
+        offset += step
+    buckets = {label: [0.0, 0.0, 0.0] for label in labels}
+    has_data = set()
+    matched = 0
+    totals = [0.0, 0.0, 0.0]
+    for at, row in rows:
+        zones = summary(row).get("zones")
+        group = zones.get("heartRate") if isinstance(zones, dict) else None
+        if not isinstance(group, dict):
+            continue
+        values = [numeric(zone.get("totalTime")) if isinstance(zone := group.get(f"zone{i}"), dict) else None
+                  for i in range(1, 6)]
+        seconds = numeric(row.get("totalTimeSeconds"))
+        if not any(v is not None for v in values) or any(v is not None and v < 0 for v in values):
+            continue
+        known = sum(v or 0 for v in values)
+        if seconds is not None and known > seconds * 1.1 + 1:
+            continue
+        day = date.fromisoformat(at[:10])
+        key = (day - timedelta(days=day.weekday())).isoformat() if weekly else day.isoformat()
+        if key not in buckets:
+            continue
+        low = ((values[0] or 0) + (values[1] or 0)) / 60
+        mid = (values[2] or 0) / 60
+        high = ((values[3] or 0) + (values[4] or 0)) / 60
+        buckets[key][0] += low
+        buckets[key][1] += mid
+        buckets[key][2] += high
+        totals[0] += low
+        totals[1] += mid
+        totals[2] += high
+        has_data.add(key)
+        matched += 1
+    columns = {
+        "Z1–Z2 低强度": [round(buckets[label][0], 1) if label in has_data else None for label in labels],
+        "Z3 混氧": [round(buckets[label][1], 1) if label in has_data else None for label in labels],
+        "Z4–Z5 高强度": [round(buckets[label][2], 1) if label in has_data else None for label in labels],
+    }
+    result = {**chart("心率区间分布（分钟）", labels, columns, "bar"), "stacked": True}
+    total_minutes = sum(totals)
+    if total_minutes <= 0:
+        result["hint"] = "需要包含心率区间明细的活动记录（可从设置页补齐缺失的运动详情）。"
+        return result, None
+    low_pct = round(totals[0] / total_minutes * 100, 1)
+    mid_pct = round(totals[1] / total_minutes * 100, 1)
+    high_pct = round(totals[2] / total_minutes * 100, 1)
+    result["hint"] = (f"所选时段 {matched} 场有效心率区间：Z1–Z2 {low_pct}% · Z3 {mid_pct}% · Z4–Z5 {high_pct}%"
+                      "（80/20 耐力参考：低强度约 75–80%）。")
+    return result, {
+        "workouts": matched, "total_minutes": round(total_minutes, 1),
+        "low_pct": low_pct, "mid_pct": mid_pct, "high_pct": high_pct,
+    }
+
+
+def aerobic_efficiency_series(rows, weekly, first, last, sport=""):
+    """Compute Aerobic Efficiency Factor (speed m/min / avg HR bpm) for a single sport."""
+    candidates = []
+    for at, row in rows:
+        distance = workout_value(row, "distance")
+        duration = workout_value(row, "duration")
+        hr = workout_value(row, "heart_rate")
+        if distance is not None and distance > 0 and duration is not None and duration > 0 and hr is not None and hr > 0:
+            candidates.append((at, sport_name(row), (distance / (duration / 60)) / hr))
+    target_sport = sport
+    if not target_sport and candidates:
+        target_sport = Counter(name for _, name, _ in candidates).most_common(1)[0][0]
+    selected = [(at, ef) for at, name, ef in candidates if name == target_sport]
+    first_label = first - timedelta(days=first.weekday()) if weekly else first
+    step = 7 if weekly else 1
+    labels = []
+    offset = 0
+    while first_label + timedelta(days=offset) <= last:
+        labels.append((first_label + timedelta(days=offset)).isoformat())
+        offset += step
+    grouped = defaultdict(list)
+    for at, ef in selected:
+        day = date.fromisoformat(at[:10])
+        key = (day - timedelta(days=day.weekday())).isoformat() if weekly else day.isoformat()
+        grouped[key].append(ef)
+    ef_vals = [round(mean(grouped[label]), 2) if grouped.get(label) else None for label in labels]
+    trend_vals = []
+    recent = []
+    for value in ef_vals:
+        if value is not None:
+            recent.append(value)
+        trend_vals.append(round(mean(recent[-4:]), 2) if value is not None and len(recent) >= 2 else None)
+    title = f"有氧效率趋势 · {target_sport}（EF）" if target_sport else "有氧效率趋势（EF）"
+    result = chart(title, labels, {"EF": ef_vals, "近期均值": trend_vals})
+    result["hint"] = "EF = 速度（米/分）÷ 平均心率（bpm）。同一运动类型下数值越高，代表同等心率输出更快。"
+    non_null = [v for v in ef_vals if v is not None]
+    if not non_null:
+        return result, None
+    delta = round(non_null[-1] - non_null[0], 2) if len(non_null) >= 2 else None
+    return result, {
+        "sport": target_sport, "count": len(selected),
+        "latest": non_null[-1], "average": round(mean(non_null), 2), "delta": delta,
+    }
+
+
 def longest_streak(rows):
     days = sorted({date.fromisoformat(at[:10]) for at, _ in rows})
     best = current = 0

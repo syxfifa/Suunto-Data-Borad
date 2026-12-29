@@ -9,10 +9,11 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, Form, HTTPException, Query, Request
 from fastapi.responses import RedirectResponse
 
-from .reports import (acwr_series, aurora_week, daily_report, dates, grouped_totals,
-                      intensity_charts, longest_streak, midnight, period_summary, resolved_sleep_day,
-                      sleep_day_breakdown, sleep_range_breakdown, sleep_sessions,
-                      sport_counts, sport_name, weekly_progress, wellness)
+from .reports import (acwr_series, aerobic_efficiency_series, aurora_week, daily_report, dates,
+                      grouped_totals, hr_zone_distribution, intensity_charts, longest_streak, midnight,
+                      period_summary, pmc_series, resolved_sleep_day, sleep_day_breakdown,
+                      sleep_range_breakdown, sleep_sessions, sport_counts, sport_name, weekly_progress,
+                      wellness)
 from .sync import TZ
 from .views import (covers, local_return, lower_bound, numeric, records, summary, workout_chart,
                     workout_filter, workout_metrics, workout_page, workout_sql, workout_value)
@@ -259,7 +260,7 @@ def report_router(store, config, dashboard, mcp_state, retry_after, account_has_
         weekly = period == "week" or (period != "day" and window["length"] >= 365)
         coverage = store.coverage("workouts")
         first = first_day.isoformat()
-        context_start = first_day - timedelta(days=27) if advanced else first_day
+        context_start = first_day - timedelta(days=84) if advanced else first_day
         rows = records(store, "workouts", midnight(context_start), window["end_at"])
         sports = {sport_name(row) for _, row in rows}
         if sport and sport not in sports:
@@ -286,7 +287,13 @@ def report_router(store, config, dashboard, mcp_state, retry_after, account_has_
                 part["link"] = activity_link(item["start"], item["end"], part["name"], week_back)
         report_links = {key: "/training?" + urlencode({**params, "report": key}) + "#training-reports"
                         for key in ("week", "month")}
-        acwr = acwr_series(history, first_day, last_day, coverage) if advanced else None
+        acwr = pmc = hr_zones = ef = None
+        pmc_summary = zone_summary = ef_summary = None
+        if advanced:
+            pmc, pmc_summary = pmc_series(history, first_day, last_day)
+            hr_zones, zone_summary = hr_zone_distribution(current, weekly, first_day, last_day)
+            ef, ef_summary = aerobic_efficiency_series(current, weekly, first_day, last_day, sport=sport)
+            acwr = acwr_series(history, first_day, last_day, coverage)
         report_ranges = report_date_links(request, None if start else days, (7, 28, 90, 365), **filters)
         analysis_args = {key: value for key, value in params.items() if key != "analysis"}
         remembered_scopes = {key: str(value) for key, value in params.items()
@@ -302,7 +309,8 @@ def report_router(store, config, dashboard, mcp_state, retry_after, account_has_
         return dashboard(request, "训练趋势", show_period=True, weekly=weekly, report_ranges=report_ranges,
                          report_window=window, charts=series[:3], sport=sport, sports=sorted(sports), days=window["length"],
                          sport_links={name: "/training?" + urlencode({**params, "sport": name}) for name in sports},
-                         advanced_charts=series[3:] + [acwr] if advanced else [],
+                         advanced_charts=[pmc, hr_zones, ef, acwr, *series[3:]] if advanced else [],
+                         pmc_summary=pmc_summary, zone_summary=zone_summary, ef_summary=ef_summary,
                          analysis_link="/training?" + urlencode(analysis_args) + "#training-analysis",
                          acwr_days=sum(value is not None for value in acwr["columns"]["ACWR"]) if advanced else 0,
                          report=report, training_totals=totals, report_links=report_links,

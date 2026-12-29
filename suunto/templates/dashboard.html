@@ -212,14 +212,30 @@
   {% include "chart_grid.html" %}
   <section class="advanced-charts panel" id="training-analysis" tabindex="-1">
     {% if advanced_charts %}
-    <h2>进阶分析</h2>
-    <p><a href="{{ analysis_link }}">收起进阶分析</a></p>
+    <div class="section-heading">
+      <h2>进阶分析</h2>
+      <a href="{{ analysis_link }}">收起进阶分析</a>
+    </div>
+    {% if pmc_summary or zone_summary or ef_summary %}
+    <dl class="workout-key-metrics" aria-label="专业训练指标摘要">
+      {% if pmc_summary %}
+      <div><dt>当前体能 / 疲劳 / 状态</dt><dd>CTL {{ pmc_summary.ctl }} · ATL {{ pmc_summary.atl }} · TSB {{ '%+.1f'|format(pmc_summary.tsb) }}</dd><dd class="meta">{{ pmc_summary.state }}</dd></div>
+      {% endif %}
+      {% if zone_summary %}
+      <div><dt>强度分布（80/20 参考）</dt><dd>低 {{ zone_summary.low_pct }}% · 中 {{ zone_summary.mid_pct }}% · 高 {{ zone_summary.high_pct }}%</dd><dd class="meta">基于 {{ zone_summary.workouts }} 场含心率区间活动（共 {{ zone_summary.total_minutes }} 分钟）</dd></div>
+      {% endif %}
+      {% if ef_summary %}
+      <div><dt>有氧效率 · {{ ef_summary.sport }}</dt><dd>最新 {{ ef_summary.latest }}{% if ef_summary.delta is not none %}（{{ '%+.2f'|format(ef_summary.delta) }}）{% endif %}</dd><dd class="meta">均值 {{ ef_summary.average }} · 共 {{ ef_summary.count }} 场有效记录</dd></div>
+      {% endif %}
+    </dl>
+    {% endif %}
     <p class="meta">连续活动最长 {{ streak }} 天。ACWR = 近 7 天 TSS ÷（近 28 天 TSS ÷ 4），当前 {{ acwr_days }} / {{ days }} 天可计算。28 天须完整覆盖，每条活动须有 TSS，且分母须大于零。</p>
     {% with chart_items = advanced_charts, chart_layout = 'secondary-charts' %}
       {% include "chart_grid.html" %}
     {% endwith %}
     {% else %}
     <a class="button secondary" href="{{ analysis_link }}">查看进阶分析</a>
+    <p class="meta">包含体能 / 疲劳 / 状态（CTL / ATL / TSB）、心率区间 80/20 分布、有氧效率趋势（EF）与 ACWR。</p>
     {% endif %}
   </section>
   </div>

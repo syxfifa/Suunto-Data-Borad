@@ -8,8 +8,9 @@ from urllib.parse import urlencode
 
 from fastapi.testclient import TestClient
 
-from suunto.reports import (acwr_series, aurora_week, compare_metrics, daily_report, dates,
-                            intensity_charts, midnight, period_summary, weekly_progress, wellness)
+from suunto.reports import (acwr_series, aerobic_efficiency_series, aurora_week, compare_metrics,
+                            daily_report, dates, hr_zone_distribution, intensity_charts, midnight,
+                            period_summary, pmc_series, weekly_progress, wellness)
 from suunto.store import Store
 from suunto.sync import Synchronizer, TZ
 from suunto.web import create_app
@@ -457,3 +458,59 @@ class ReportsTest(unittest.TestCase):
             self.assertEqual(sync.run("route_details", detail_key="route-a")["status"], "ok")
             sync.routes(run, "list_user_routes", stamp + timedelta(days=1), {"list_user_routes"})
             self.assertEqual(store.record("routes", "route-a")["startPoint"], point)
+
+    def test_pmc_hr_zones_and_aerobic_efficiency_analytics(self):
+        first, last = date(2026, 2, 1), date(2026, 2, 3)
+        rows = [
+            ("2026-02-01T07:00:00+08:00", {
+                "activityName": "Running", "totalDistance": 10000, "totalTimeSeconds": 3600,
+                "hrAvgValue": 150, "tss": 60,
+                "summary": {"zones": {"heartRate": {
+                    "zone1": {"totalTime": 600}, "zone2": {"totalTime": 2280},
+                    "zone3": {"totalTime": 360}, "zone4": {"totalTime": 360}, "zone5": {"totalTime": 0},
+                }}},
+            }),
+            ("2026-02-02T07:00:00+08:00", {
+                "activityName": "Cycling", "totalDistance": 30000, "totalTimeSeconds": 3600,
+                "hrAvgValue": 140, "tss": 80,
+            }),
+            ("2026-02-03T07:00:00+08:00", {
+                "activityName": "Running", "totalDistance": 10800, "totalTimeSeconds": 3600,
+                "hrAvgValue": 150, "tss": 70,
+                "summary": {"zones": {"heartRate": {
+                    "zone1": {"totalTime": 600}, "zone2": {"totalTime": 2280},
+                    "zone3": {"totalTime": 360}, "zone4": {"totalTime": 360}, "zone5": {"totalTime": 0},
+                }}},
+            }),
+        ]
+        pmc_chart, pmc_sum = pmc_series(rows, first, last)
+        self.assertIsNotNone(pmc_sum)
+        self.assertEqual(len(pmc_chart["columns"]["CTL 体能"]), 3)
+        self.assertGreater(pmc_sum["atl"], pmc_sum["ctl"])
+        self.assertLess(pmc_sum["tsb"], 0)
+
+        zone_chart, zone_sum = hr_zone_distribution(rows, False, first, last)
+        self.assertEqual(zone_sum["workouts"], 2)
+        self.assertEqual((zone_sum["low_pct"], zone_sum["mid_pct"], zone_sum["high_pct"]), (80.0, 10.0, 10.0))
+        self.assertEqual(zone_chart["columns"]["Z1–Z2 低强度"], [48.0, None, 48.0])
+
+        # Without explicit sport filter, EF auto-selects the dominant sport (Running) and never mixes Cycling.
+        ef_chart, ef_sum = aerobic_efficiency_series(rows, False, first, last, sport="")
+        self.assertEqual(ef_sum["sport"], "Running")
+        self.assertEqual(ef_sum["count"], 2)
+        self.assertEqual(ef_chart["columns"]["EF"], [1.11, None, 1.2])
+        self.assertEqual(ef_sum["delta"], 0.09)
+
+        with TemporaryDirectory() as directory:
+            store = Store(directory)
+            store.initialize()
+            run = store.start("fixture", "2026-02-04T08:00:00+08:00")
+            store.commit(run, "workouts", [(f"w{i}", at, data) for i, (at, data) in enumerate(rows)])
+            with TestClient(create_app(directory)) as browser:
+                html = browser.get("/training", params={
+                    "start": "2026-02-01", "end": "2026-02-03", "analysis": "advanced", "chart_view": "table",
+                }).text
+                self.assertIn("体能 / 疲劳 / 状态（PMC）", html)
+                self.assertIn("心率区间分布（分钟）", html)
+                self.assertIn("有氧效率趋势 · Running（EF）", html)
+                self.assertIn("低 80.0% · 中 10.0% · 高 10.0%", html)

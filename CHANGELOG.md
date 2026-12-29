@@ -1,5 +1,9 @@
 # Suunto Data Borad 变更记录
 
+## V1.0.46
+
+- 修复从旧版升级（已有 `user_version=2` 的本地 SQLite 数据库）时未自动创建 `workout_notes` 表导致「运动活动」页报错（Internal Server Error）的问题。
+
 ## V1.0.45
 
 - 活动详情页新增 **本地训练日志**（仅保存于本地 SQLite `workout_notes` 表，不写回 Suunto），支持记录训练标签（含 LSD/节奏跑/间歇/恢复跑/比赛/越野/力量快捷标签）、装备/跑鞋、体感 RPE（1–10）与训练笔记。

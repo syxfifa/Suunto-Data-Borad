@@ -680,3 +680,11 @@ class ReportsTest(unittest.TestCase):
                 )
                 self.assertEqual(clear.status_code, 303)
                 self.assertIsNone(store.workout_note("w1"))
+
+            # Simulate upgrading an existing v2 database that lacks workout_notes
+            with store.connect() as db:
+                db.execute("DROP TABLE workout_notes")
+            store.initialize()
+            with TestClient(create_app(directory)) as browser:
+                self.assertEqual(browser.get("/activities").status_code, 200)
+                self.assertEqual(browser.get("/workout", params={"id": "w1"}).status_code, 200)

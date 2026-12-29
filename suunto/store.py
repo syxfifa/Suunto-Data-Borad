@@ -100,6 +100,9 @@ CREATE TABLE IF NOT EXISTS removed_routes (
 CREATE TABLE IF NOT EXISTS route_absences (
     record_key TEXT PRIMARY KEY
 );
+"""
+
+NOTES_SCHEMA = """
 CREATE TABLE IF NOT EXISTS workout_notes (
     record_key TEXT PRIMARY KEY,
     tags TEXT NOT NULL DEFAULT '',
@@ -107,7 +110,7 @@ CREATE TABLE IF NOT EXISTS workout_notes (
     rpe INTEGER,
     note TEXT NOT NULL DEFAULT '',
     updated_at TEXT NOT NULL
-);
+)
 """
 
 
@@ -201,6 +204,7 @@ class Store:
                 db.commit()
             if version < 2:
                 db.executescript(f"BEGIN IMMEDIATE;\n{REVIEW_SCHEMA}\nPRAGMA user_version=2;")
+            db.execute(NOTES_SCHEMA)
             db.execute("""
                 INSERT OR IGNORE INTO sync_windows
                 SELECT source, start_at, end_at, message, 1, end_at

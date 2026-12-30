@@ -323,6 +323,7 @@ main > section, .aurora-recovery, .aurora-training, .home-week, .chart-panel, .h
   text-align: center;
 }
 .hud-date-capsule h2 { margin: 0; font-size: 1.08rem; letter-spacing: .02em; }
+.hud-fallback-note { margin: .15rem 0 0; font-size: .75rem; color: var(--amber); }
 .hud-date-nav { display: inline-flex; align-items: center; gap: .55rem; font-family: var(--mono); font-size: .84rem; color: var(--muted); }
 .hud-step {
   display: inline-grid;

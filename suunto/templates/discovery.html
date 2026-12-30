@@ -51,8 +51,9 @@
         {% if previous_day %}<a class="hud-step" href="/?day={{ previous_day }}&amp;{{ review_query }}#aurora-review" aria-label="前一天 {{ previous_day }}">&lsaquo;</a>{% endif %}
         <span class="hud-date-code" aria-hidden="true">{{ chosen_day }}</span>
         {% if next_day %}<a class="hud-step" href="/?day={{ next_day }}&amp;{{ review_query }}#aurora-review" aria-label="后一天 {{ next_day }}">&rsaquo;</a>{% endif %}
-        {% if chosen_day != today %}<a class="hud-today-link" href="/?{{ review_query }}#aurora-review">回到今天</a>{% endif %}
+        {% if chosen_day != today %}<a class="hud-today-link" href="/?day={{ today }}&amp;{{ review_query }}#aurora-review">回到今天</a>{% endif %}
       </div>
+      {% if auto_fallback_yesterday %}<p class="meta hud-fallback-note">今日暂无同步记录，已自动展示昨日</p>{% endif %}
     </div>
 
     <div class="hud-sys-badges" aria-hidden="true">

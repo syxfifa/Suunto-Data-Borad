@@ -127,6 +127,32 @@ def date_form_window(request, days, start, end, *, maximum, filters):
                 "controls": filters, "malformed": malformed, "error": exc.detail}
 
 
+def _effective_today_end(coverage, begin, now, grace):
+    """Within the sync interval grace window, treat today's latest confirmed sync timestamp as the cutoff."""
+    start = begin.isoformat()
+    checked_until = max(
+        (min(now, datetime.fromisoformat(item["end_at"])) for item in coverage
+         if item["start_at"] <= start < item["end_at"]),
+        default=None,
+    )
+    if checked_until and checked_until > begin and (now - checked_until) <= grace:
+        return checked_until
+    return now
+
+
+def _has_day_data(store, target_day, fields):
+    begin = midnight(target_day)
+    end = midnight(target_day + timedelta(days=1))
+    if store.query(
+        "SELECT 1 FROM records WHERE source IN ('workouts', 'recovery') AND occurred_at>=? AND occurred_at<? LIMIT 1",
+        (begin.isoformat(), end.isoformat()),
+    ):
+        return True
+    sleep_rows = records(store, "sleep", midnight(target_day - timedelta(days=1)), midnight(target_day + timedelta(days=2)))
+    target_key = target_day.isoformat()
+    return any(item["day"] == target_key for item in sleep_sessions(sleep_rows, fields))
+
+
 def report_router(store, config, dashboard, mcp_state, retry_after, account_has_data):
     router = APIRouter()
 
@@ -134,17 +160,26 @@ def report_router(store, config, dashboard, mcp_state, retry_after, account_has_
     def index(request: Request, day: str = "", overview: str = "week"):
         today = datetime.now(TZ)
         earliest = date(1900, 1, 1)
+        preferences = config.read()
+        wellness_fields = preferences.get("wellness_fields", {})
+        auto_fallback_yesterday = False
         try:
-            chosen = date.fromisoformat(day) if day else today.date()
-            if not earliest <= chosen <= today.date():
-                raise ValueError
+            if day:
+                chosen = date.fromisoformat(day)
+                if not earliest <= chosen <= today.date():
+                    raise ValueError
+            else:
+                chosen = today.date()
+                yesterday = chosen - timedelta(days=1)
+                if yesterday >= earliest and not _has_day_data(store, chosen, wellness_fields) and _has_day_data(store, yesterday, wellness_fields):
+                    chosen = yesterday
+                    auto_fallback_yesterday = True
             date_error = False
         except ValueError:
             chosen, date_error = today.date(), True
         review_start = chosen - timedelta(days=chosen.weekday())
         review_end = review_start + timedelta(days=6)
         query_end = min(today, midnight(review_end + timedelta(days=1)))
-        preferences = config.read()
         intervals = store.coverage("workouts")
         review_workouts = records(store, "workouts", midnight(review_start), query_end)
         review_recovery = records(store, "recovery", midnight(review_start - timedelta(days=14)), query_end)
@@ -170,10 +205,12 @@ def report_router(store, config, dashboard, mcp_state, retry_after, account_has_
         back = "/?" + urlencode({"day": chosen, "overview": overview, **view_args}) + "#aurora-review"
         add_review_links(review_charts[1], "", back, today.date())
         selected = snapshots[(chosen - review_start).days]
-        selected["baselines"] = recovery_baselines(review_recovery, chosen, preferences.get("wellness_fields", {}))
+        selected["baselines"] = recovery_baselines(review_recovery, chosen, wellness_fields)
         selected_end = min(today, midnight(chosen + timedelta(days=1)))
         selected_begin = midnight(chosen)
-        selected.update(period_summary(review_workouts, selected_begin, selected_end, intervals))
+        grace = timedelta(minutes=max(30, int(preferences.get("sync_interval_minutes") or 30)) + 5)
+        workouts_end = _effective_today_end(intervals, selected_begin, selected_end, grace) if chosen == day else selected_end
+        selected.update(period_summary(review_workouts, selected_begin, workouts_end, intervals))
         selected_activities = review_activities(store, selected_begin, selected_end, back, limit=3) if selected["n"] else []
         selected["notices"] = {}
         for source, has_records, missing_metric in (
@@ -183,9 +220,10 @@ def report_router(store, config, dashboard, mcp_state, retry_after, account_has_
         ):
             coverage = intervals if source == "workouts" else store.coverage(source)
             notice_begin = selected_begin - timedelta(hours=6) if source == "sleep" else selected_begin
+            notice_end = _effective_today_end(coverage, notice_begin, selected_end, grace) if chosen == day else selected_end
             if source == "workouts" or missing_metric:
                 selected["notices"][source] = data_notice(
-                    store, source, notice_begin, selected_end, covered=covers(coverage, notice_begin, selected_end),
+                    store, source, notice_begin, notice_end, covered=covers(coverage, notice_begin, notice_end),
                     has_records=has_records, missing_metric=missing_metric,
                 )
         data = records(store, "workouts", midnight(min(week_start, summary_start)), today)
@@ -238,7 +276,8 @@ def report_router(store, config, dashboard, mcp_state, retry_after, account_has_
                      "period_end": today.isoformat(timespec="minutes"), "period_links": period_links,
                      "prior": prior, "review_query": review_query, "chosen_day": chosen,
                      "date_error": date_error, "requested_day": request.query_params.get("day", ""),
-                     "week": week, "selected_cutoff": selected_end.strftime("%H:%M") if chosen == day else None,
+                     "week": week, "selected_cutoff": workouts_end.strftime("%H:%M") if chosen == day else None,
+                     "auto_fallback_yesterday": auto_fallback_yesterday,
                      "selected_link": activity_link(chosen, chosen, return_to=back), "today": day,
                      "selected_activities": selected_activities,
                      "sleep_review_link": "/sleep-recovery?" + urlencode({

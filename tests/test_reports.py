@@ -688,3 +688,42 @@ class ReportsTest(unittest.TestCase):
             with TestClient(create_app(directory)) as browser:
                 self.assertEqual(browser.get("/activities").status_code, 200)
                 self.assertEqual(browser.get("/workout", params={"id": "w1"}).status_code, 200)
+
+    def test_home_smart_default_day_and_today_sync_grace(self):
+        with TemporaryDirectory() as directory:
+            store = Store(directory)
+            store.initialize()
+            now = datetime.now(TZ).replace(microsecond=0)
+            today = now.date()
+            yesterday = today - timedelta(days=1)
+            run = store.start("fixture", now.isoformat())
+            store.commit(run, "sleep", [(
+                "s-yest",
+                (midnight(yesterday) + timedelta(hours=7)).isoformat(),
+                {"entryData": {"Duration": 26400}},
+            )])
+            recent_end = (now - timedelta(minutes=2)).isoformat()
+            store.commit(run, "workouts", [], interval=(midnight(today).isoformat(), recent_end))
+            with TestClient(create_app(directory)) as browser:
+                # 1. Today has no data, yesterday has sleep -> auto-fallback to yesterday
+                home = browser.get("/").text
+                self.assertIn(f"复盘日期 <time datetime=\"{yesterday}\">{yesterday}</time>", home)
+                self.assertIn("今日暂无同步记录，已自动展示昨日", home)
+
+                # 2. Explicitly viewing today within the sync grace window does not warn unsynced
+                explicit_today = browser.get("/", params={"day": today.isoformat()}).text
+                self.assertIn(f"复盘日期 <time datetime=\"{today}\">{today}</time>", explicit_today)
+                self.assertIn("截至目前暂无活动", explicit_today)
+                self.assertNotIn("当天同步待确认", explicit_today)
+
+            # 3. Once today receives sleep/recovery/workout data, / defaults back to today
+            run2 = store.start("fixture", now.isoformat())
+            store.commit(run2, "recovery", [(
+                "r-today",
+                (midnight(today) + timedelta(hours=7)).isoformat(),
+                {"entryData": {"Balance": 0.8}},
+            )])
+            with TestClient(create_app(directory)) as browser:
+                home_today = browser.get("/").text
+                self.assertIn(f"复盘日期 <time datetime=\"{today}\">{today}</time>", home_today)
+                self.assertNotIn("已自动展示昨日", home_today)

@@ -1,0 +1,101 @@
+<details id="sync-details" class="settings-details"{% if diagnostics_open or request.query_params.get('source') in source_labels %} open{% endif %}>
+<summary>同步详情与诊断{% if sync_status.window_failures %}（{{ sync_status.window_failures|length }} 个待修复窗口）{% endif %}</summary>
+{% if discovery.checked_at %}<p class="meta">最近探测 {{ local_time(discovery.checked_at) }}</p>{% endif %}
+{% if discovery.tools %}
+<details><summary>MCP 可用工具（{{ discovery.tools|length }}）</summary>
+<ul>{% for tool in discovery.tools %}<li><code>{{ tool.name }}</code></li>{% endfor %}</ul>
+</details>
+{% endif %}
+{% if field_diagnostics is defined and field_diagnostics %}
+<details id="field-diagnostics"><summary>24/7 原始字段体检（仅展示键名与识别状态，不含个人数值）</summary>
+  <p class="meta">用于确认 Suunto 实际返回了哪些睡眠/恢复字段，以及是否命中当前自动识别规则。</p>
+  {% for src_key, src_label in [('sleep', '睡眠记录'), ('recovery', '恢复记录')] %}
+  {% set diag = field_diagnostics.get(src_key) %}
+  {% if diag and diag.fields %}
+  <h3>{{ src_label }} · 最近采样 {{ local_time(diag.at) }}</h3>
+  <div class="table-scroll" role="region" tabindex="0" aria-label="{{ src_label }}字段体检">
+    <table>
+      <thead><tr><th scope="col">原始键名</th><th scope="col">类型</th><th scope="col">识别状态</th></tr></thead>
+      <tbody>{% for f in diag.fields %}<tr><td><code>{{ f.key }}</code></td><td>{{ f.type }}</td><td>{{ f.status }}</td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+  {% endif %}
+  {% endfor %}
+</details>
+{% endif %}
+{% if connection == 'ready' %}
+<form method="post" action="/workout-details"><button class="secondary">补齐缺失的运动详情</button></form>
+{% endif %}
+<section class="table-wrap">
+  <h2>数据覆盖</h2>
+{% if request.query_params.get('window_start') and not target_window %}<p id="sync-window-target" class="meta">该失败窗口已更新。请查看下方的最新同步状态。</p>{% endif %}
+  <div class="table-scroll" role="region" tabindex="0" aria-label="数据覆盖">
+<table>
+    <thead><tr><th scope="col">数据来源</th><th scope="col">已确认的查询范围（北京时间）</th><th scope="col">本地记录</th><th scope="col">同步状态</th></tr></thead>
+    <tbody>{% for source in sources %}
+    <tr id="source-status-{{ source.name }}" tabindex="-1"><th scope="row">{{ source.label }}</th>
+      <td>{% for item in source.coverage %}<div>{{ local_time(item.start_at) }} 至 {{ local_time(item.end_at) }}</div>
+          {% else %}{% if source.name == 'routes' and source.cursor and source.cursor.full_scan_at %}
+          最近完整扫描 {{ local_time(source.cursor.full_scan_at) }}{% else %}待确认{% endif %}{% endfor %}</td>
+      <td>{{ source.span.n if source.span else 0 }} 条
+        {% if source.span and source.span.first %}<div>{{ source.span.first[:10] }} 至 {{ source.span.last[:10] }}</div>{% endif %}</td>
+      <td>{% if source.failure %}{{ source.failure.message }}
+        {% if source.failure.start_at %}<div>{{ local_time(source.failure.start_at) }} 至 {{ local_time(source.failure.end_at) }}</div>{% endif %}
+        {% elif discovery.status == 'ready' and not source.available %}MCP 未公开此工具
+        {% elif source.cursor %}增量已处理至 {{ local_time(source.cursor.scanned_until) }}{% else %}等待增量同步{% endif %}
+        {% if source.checked_at %}<div>最近成功查询 {{ local_time(source.checked_at) }}</div>{% endif %}
+        {% if source.next_retry %}<div>自动重试最早 {{ local_time(source.next_retry) }}</div>{% endif %}</td>
+    </tr>{% endfor %}</tbody>
+  </table>
+</div>
+</section>
+{% if sync_status.window_failures %}
+<section class="table-wrap" id="sync-gaps">
+  <h2>待修复的日期窗口</h2>
+  <p>共 {{ sync_status.window_failures|length }} 个。增量同步处理新数据后，会重试到期的窗口。</p>
+  <div class="table-scroll" role="region" tabindex="0" aria-label="待修复的日期窗口">
+    <table>
+      <thead><tr><th scope="col">数据来源</th><th scope="col">起止时间（北京时间）</th><th scope="col">失败次数</th><th scope="col">下次自动重试</th><th scope="col">最近错误</th><th scope="col">操作</th></tr></thead>
+      <tbody>{% for item in sync_status.window_failures %}
+        {% set target = item == target_window %}
+        <tr{% if target %} id="sync-window-target" tabindex="-1"{% endif %}><th scope="row">{{ source_labels.get(item.source, item.source) }}{% if target %}<small> · 所选窗口</small>{% endif %}</th>
+          <td>{{ local_time(item.start_at) }} 至 {{ local_time(item.end_at) }}</td>
+          <td>{{ item.attempts }}</td><td>{{ local_time(item.retry_at) }}</td><td>{{ item.message }}</td>
+          <td><form method="post" action="/sync/window">
+            <input type="hidden" name="source" value="{{ item.source }}">
+            <input type="hidden" name="start" value="{{ item.start_at }}">
+            <input type="hidden" name="end" value="{{ item.end_at }}">
+            <button class="secondary" {% if sync_status.running or sync_status.retry_after %}disabled{% endif %}>重试此窗口</button>
+          </form></td></tr>
+      {% endfor %}</tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+<section class="table-wrap">
+  <h2>同步记录</h2>
+  {% if sync_status.runs %}
+  <div class="table-scroll" role="region" tabindex="0" aria-label="同步记录">
+<table>
+    <thead><tr><th scope="col">开始</th><th scope="col">类型</th><th scope="col">状态</th><th scope="col">处理</th><th scope="col">新增或更新</th></tr></thead>
+    <tbody>{% for run in sync_status.runs %}
+      <tr><td>{{ local_time(run.started_at) }}</td>
+        <td>{{ {'backfill': '历史范围同步', 'details': '运动详情', 'route_details': '路线详情', 'web': '手动同步', 'scheduled': '定时同步',
+                'oauth': '授权后同步', 'cli': '命令行同步', 'window_retry': '重试单个窗口'}.get(run.trigger, run.trigger) }}</td>
+        <td>{{ {'paused': '已暂停', 'yielded': '让出执行位置', 'interrupted': '已中断', 'running': '进行中', 'partial': '部分完成',
+                'ok': '完成', 'failed': '失败', 'authorization_required': '等待授权'}.get(run.status, run.status) }}</td>
+        <td>{{ run.received }}</td><td>{{ run.changed }}</td></tr>
+    {% endfor %}</tbody>
+  </table>
+</div>
+  {% else %}<p>暂无同步记录。</p>{% endif %}
+</section>
+{% if sync_status.errors %}
+<section>
+  <h2>失败日志</h2>
+  <ul>{% for error in sync_status.errors %}
+    <li>批次 {{ error.run_id }} · {{ error.source }} · {{ error.message }}</li>
+  {% endfor %}</ul>
+</section>
+{% endif %}
+</details>

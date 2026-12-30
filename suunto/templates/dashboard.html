@@ -11,101 +11,14 @@
   <button class="secondary" type="button" data-clear-view hidden>清除已记住的视图</button>
   <span class="meta" role="status"></span>
 </div>
-<script src="/static/training-view.js?v=1.0.29" defer></script>
+<script src="/static/training-view.js?v={{ app_version }}" defer></script>
 {%- endmacro %}
 {% block content %}
 <div class="page-heading"><h1>{{ title }}</h1></div>
 {% if message %}<p class="notice" role="status">{{ message }}</p>{% endif %}
 {% include "reports_panels.html" %}
-{% if report_window is defined %}<script defer src="/static/report-dates.js?v=1.0.18"></script>{% endif %}
-{% if settings_minutes is defined %}
-<nav class="section-nav" aria-label="设置页分区">
-  <a href="#suunto">连接与同步</a><a href="/settings?diagnostics=true#sync-details">同步详情与诊断</a><a href="#amap-settings">高德地图</a><a href="/export">导出数据</a><a href="/maintenance">维护</a>
-</nav>
-{% if saved %}<p class="notice" role="status">已保存同步间隔。</p>{% endif %}
-<p>看板密码{{ '已启用' if access_protected else '未启用' }}。{% if not access_protected %}
-能访问当前端口的设备可查看训练与健康数据，请在 NAS 防火墙限制来源。{% endif %}
-<a href="/maintenance#access">管理访问控制</a></p>
-<div class="settings-grid" id="suunto">
-<section id="sync" class="authorization">
-  <h2>Suunto 连接与同步</h2>
-  {% set scheduler = sync_status.scheduler %}
-  <p>自动同步调度：{% if scheduler.status == 'running' %}正常{% elif scheduler.status == 'recovering' %}遇到错误，正在自动重试{% elif scheduler.status == 'stalled' %}长时间未响应，请查看容器日志{% else %}正在启动{% endif %}。
-    {% if scheduler.checked_at %}最近检查 {{ local_time(scheduler.checked_at) }}。{% endif %}
-  </p>
-  {% if oauth_error %}<p role="alert">{{ oauth_error }}</p>{% endif %}
-  {% if connection == 'authorization_required' or oauth_error or request.url.path == '/oauth/callback' %}
-    <p>完成 Suunto 授权后，浏览器会返回当前看板并开始同步。</p>
-    {% if request.url.path == '/oauth/callback' %}
-    <a class="button secondary" href="/settings">返回设置重新连接 Suunto</a>
-    {% else %}
-    <form method="post" action="/oauth/start">
-      {% if account_has_data %}
-      <p id="account-isolation">此数据卷已有 Suunto 数据或同步进度。请在 Suunto 登录页选原账号。换账号请在独立项目目录部署，使用独立的数据目录。</p>
-      <p><label><input type="checkbox" name="same_account" value="true" aria-describedby="account-isolation" required>我将继续使用原 Suunto 账号</label></p>
-      {% endif %}
-      <button>{{ '重新连接 Suunto' if account_has_data or prefs.suunto_connected_before else '连接 Suunto' }}</button>
-    </form>
-    {% endif %}
-  {% else %}
-    {% if connection == 'ready' %}<p>Suunto 已连接。</p>
-    {% elif connection == 'probing' %}<p>正在检查 Suunto 连接。</p>
-    {% else %}<p role="status">{{ discovery.message or 'Suunto 连接异常。' }}</p>{% endif %}
-    <p>上次完整同步 {{ local_time(sync_status.last_success_at) }}</p>
-    {% set watching = sync_status.running or sync_status.incremental_pending or sync_status.backfill_active
-       or request.query_params.get('job') == 'started' or request.query_params.get('authorized') == 'true' %}
-    <p id="sync-progress" role="status" data-watch="{{ 'true' if watching else 'false' }}">
-      {% if sync_status.retry_after %}Suunto 正在限流。约 {{ sync_status.retry_after }} 秒后可重试。
-      {% elif sync_status.running %}同步任务进行中{% if sync_status.current_source %} · {{ source_labels.get(sync_status.current_source, sync_status.current_source) }}{% endif %}。
-      {% elif sync_status.incremental_pending or sync_status.backfill_active %}同步已排队。
-      {% elif sync_status.runs %}最近一次同步处理 {{ sync_status.runs[0].received }} 条，新增或更新 {{ sync_status.runs[0].changed }} 条。{% endif %}
-    </p>
-    {% if request.query_params.get('authorized') == 'true' %}
-    <a id="oauth-activities" class="button secondary" href="/activities?start=&amp;end="{% if not oauth_workouts_ready %} hidden{% endif %}>查看已同步活动</a>
-    {% endif %}
-    <noscript><p>刷新设置页可查看最新进度。</p></noscript>
-    <script defer src="/static/sync-progress.js?v=1.0.18"></script>
-    <div class="controls">
-      <form method="post" action="/sync"><button{% if sync_status.retry_after %} disabled{% endif %}>立即同步</button></form>
-      {% if connection == 'error' %}
-      <form method="post" action="/probe"><button class="secondary"{% if sync_status.retry_after %} disabled{% endif %}>重新探测</button></form>
-      <a href="/maintenance">管理 Suunto 账号</a>
-      {% endif %}
-    </div>
-  {% endif %}
-  {% set pending = sync_status.backfill_pending %}
-  <details id="sync-history" class="settings-details"{% if pending or sync_status.backfill_active or request.query_params.get('job') == 'pause' %} open{% endif %}>
-    <summary>同步更早历史{% if pending %}（预计剩余 {{ sync_status.backfill_remaining }} 个窗口）{% endif %}</summary>
-    <p class="meta">默认自动同步近 28 天；扩展更早范围时会自动跳过已覆盖时段，优先拉取运动、睡眠与日常活动。</p>
-    {% if pending %}
-    <div class="controls">
-      {% if sync_status.backfill_active %}
-      <form method="post" action="/sync/history"><button class="secondary" name="mode" value="pause">暂停历史同步</button></form>
-      {% else %}
-      <form method="post" action="/sync/history"><button name="mode" value="resume">继续历史同步</button></form>
-      {% endif %}
-    </div>
-    {% endif %}
-    <form method="post" action="/sync/history" class="controls">
-      <button class="secondary" name="mode" value="90">同步近 90 天</button>
-      <button class="secondary" name="mode" value="365">同步近一年</button>
-    </form>
-    <form method="post" action="/sync/history" class="controls">
-      <label>最早同步日期<input name="start" type="date" required></label>
-      <button class="secondary" name="mode" value="custom">扩展至该日期</button>
-    </form>
-  </details>
-</section>
-<section class="sync-interval">
-  <h2>同步频率</h2>
-  <form method="post" action="/settings" class="controls">
-    <label>同步间隔（分钟）<input type="number" name="minutes" min="1" max="1440" value="{{ settings_minutes }}" required></label>
-    <button>保存</button>
-  </form>
-  <p class="meta">时区 Asia/Shanghai</p>
-</section>
-</div>
-{% endif %}
+{% if report_window is defined %}<script defer src="/static/report-dates.js?v={{ app_version }}"></script>{% endif %}
+{% if settings_minutes is defined %}{% include "partials/settings_sync.html" %}{% endif %}
 {% if show_period %}
 <section class="filter-panel" aria-label="训练趋势筛选">
 {{ date_links(report_ranges + report_window.links) }}
@@ -147,7 +60,7 @@
 {% endif %}
 {{ date_links(activity_ranges) }}
 <p class="meta"><a href="/compare">打开运动对比</a></p>
-<script src="/static/activity-filters.js?v=1.0.19" defer></script>
+<script src="/static/activity-filters.js?v={{ app_version }}" defer></script>
 <form method="get" action="/activities" class="activity-filters">
   {% if review_return %}<input type="hidden" name="return_to" value="{{ review_return }}">{% endif %}
   <div class="activity-fields">
@@ -213,7 +126,7 @@
 {% set chart_next = ("/settings#sync", "查看同步状态") %}
 {% if request.query_params.get('chart_view') != 'table' %}
 <script src="/static/chart.umd.min.js" defer></script>
-<script src="/static/charts.js?v=1.0.40" defer></script>
+<script src="/static/charts.js?v={{ app_version }}" defer></script>
 {% else %}
 <p class="meta">当前为数据表视图。 <a href="{{ request.url.path }}?{{ request.query_params.items()|rejectattr('0', 'equalto', 'chart_view')|list|urlencode }}">返回图表</a></p>
 {% endif %}
@@ -370,8 +283,8 @@
 {% if route_maps is defined and route_maps|select|list %}
 {% if not amap_preview %}<p>可先查看位置示意图和坐标，也可<a href="/settings?edit_amap=true#amap-settings">配置高德地图底图</a>。</p>{% endif %}
 <div class="controls"><button type="button" id="route-overview" aria-controls="route-map">预览本页路线的位置</button></div>
-{% if amap_preview %}<script src="/static/amap-preview.js?v=1.0.6" defer></script>{% endif %}
-<script src="/static/route-map.js?v=1.0.13" defer></script>
+{% if amap_preview %}<script src="/static/amap-preview.js?v={{ app_version }}" defer></script>{% endif %}
+<script src="/static/route-map.js?v={{ app_version }}" defer></script>
 <div id="route-map-overview-slot"></div>
 <div class="route-layout">
 {% endif %}
@@ -482,91 +395,6 @@
 </div>
 </div>
 {% endif %}
-{% if sync_status %}
-<details id="sync-details" class="settings-details"{% if diagnostics_open or request.query_params.get('source') in source_labels %} open{% endif %}>
-<summary>同步详情与诊断{% if sync_status.window_failures %}（{{ sync_status.window_failures|length }} 个待修复窗口）{% endif %}</summary>
-{% if discovery.checked_at %}<p class="meta">最近探测 {{ local_time(discovery.checked_at) }}</p>{% endif %}
-{% if discovery.tools %}
-<details><summary>MCP 可用工具（{{ discovery.tools|length }}）</summary>
-<ul>{% for tool in discovery.tools %}<li><code>{{ tool.name }}</code></li>{% endfor %}</ul>
-</details>
-{% endif %}
-{% if connection == 'ready' %}
-<form method="post" action="/workout-details"><button class="secondary">补齐缺失的运动详情</button></form>
-{% endif %}
-<section class="table-wrap">
-  <h2>数据覆盖</h2>
-{% if request.query_params.get('window_start') and not target_window %}<p id="sync-window-target" class="meta">该失败窗口已更新。请查看下方的最新同步状态。</p>{% endif %}
-  <div class="table-scroll" role="region" tabindex="0" aria-label="数据覆盖">
-<table>
-    <thead><tr><th scope="col">数据来源</th><th scope="col">已确认的查询范围（北京时间）</th><th scope="col">本地记录</th><th scope="col">同步状态</th></tr></thead>
-    <tbody>{% for source in sources %}
-    <tr id="source-status-{{ source.name }}" tabindex="-1"><th scope="row">{{ source.label }}</th>
-      <td>{% for item in source.coverage %}<div>{{ local_time(item.start_at) }} 至 {{ local_time(item.end_at) }}</div>
-          {% else %}{% if source.name == 'routes' and source.cursor and source.cursor.full_scan_at %}
-          最近完整扫描 {{ local_time(source.cursor.full_scan_at) }}{% else %}待确认{% endif %}{% endfor %}</td>
-      <td>{{ source.span.n if source.span else 0 }} 条
-        {% if source.span and source.span.first %}<div>{{ source.span.first[:10] }} 至 {{ source.span.last[:10] }}</div>{% endif %}</td>
-      <td>{% if source.failure %}{{ source.failure.message }}
-        {% if source.failure.start_at %}<div>{{ local_time(source.failure.start_at) }} 至 {{ local_time(source.failure.end_at) }}</div>{% endif %}
-        {% elif discovery.status == 'ready' and not source.available %}MCP 未公开此工具
-        {% elif source.cursor %}增量已处理至 {{ local_time(source.cursor.scanned_until) }}{% else %}等待增量同步{% endif %}
-        {% if source.checked_at %}<div>最近成功查询 {{ local_time(source.checked_at) }}</div>{% endif %}
-        {% if source.next_retry %}<div>自动重试最早 {{ local_time(source.next_retry) }}</div>{% endif %}</td>
-    </tr>{% endfor %}</tbody>
-  </table>
-</div>
-</section>
-{% if sync_status.window_failures %}
-<section class="table-wrap" id="sync-gaps">
-  <h2>待修复的日期窗口</h2>
-  <p>共 {{ sync_status.window_failures|length }} 个。增量同步处理新数据后，会重试到期的窗口。</p>
-  <div class="table-scroll" role="region" tabindex="0" aria-label="待修复的日期窗口">
-    <table>
-      <thead><tr><th scope="col">数据来源</th><th scope="col">起止时间（北京时间）</th><th scope="col">失败次数</th><th scope="col">下次自动重试</th><th scope="col">最近错误</th><th scope="col">操作</th></tr></thead>
-      <tbody>{% for item in sync_status.window_failures %}
-        {% set target = item == target_window %}
-        <tr{% if target %} id="sync-window-target" tabindex="-1"{% endif %}><th scope="row">{{ source_labels.get(item.source, item.source) }}{% if target %}<small> · 所选窗口</small>{% endif %}</th>
-          <td>{{ local_time(item.start_at) }} 至 {{ local_time(item.end_at) }}</td>
-          <td>{{ item.attempts }}</td><td>{{ local_time(item.retry_at) }}</td><td>{{ item.message }}</td>
-          <td><form method="post" action="/sync/window">
-            <input type="hidden" name="source" value="{{ item.source }}">
-            <input type="hidden" name="start" value="{{ item.start_at }}">
-            <input type="hidden" name="end" value="{{ item.end_at }}">
-            <button class="secondary" {% if sync_status.running or sync_status.retry_after %}disabled{% endif %}>重试此窗口</button>
-          </form></td></tr>
-      {% endfor %}</tbody>
-    </table>
-  </div>
-</section>
-{% endif %}
-<section class="table-wrap">
-  <h2>同步记录</h2>
-  {% if sync_status.runs %}
-  <div class="table-scroll" role="region" tabindex="0" aria-label="同步记录">
-<table>
-    <thead><tr><th scope="col">开始</th><th scope="col">类型</th><th scope="col">状态</th><th scope="col">处理</th><th scope="col">新增或更新</th></tr></thead>
-    <tbody>{% for run in sync_status.runs %}
-      <tr><td>{{ local_time(run.started_at) }}</td>
-        <td>{{ {'backfill': '历史范围同步', 'details': '运动详情', 'route_details': '路线详情', 'web': '手动同步', 'scheduled': '定时同步',
-                'oauth': '授权后同步', 'cli': '命令行同步', 'window_retry': '重试单个窗口'}.get(run.trigger, run.trigger) }}</td>
-        <td>{{ {'paused': '已暂停', 'yielded': '让出执行位置', 'interrupted': '已中断', 'running': '进行中', 'partial': '部分完成',
-                'ok': '完成', 'failed': '失败', 'authorization_required': '等待授权'}.get(run.status, run.status) }}</td>
-        <td>{{ run.received }}</td><td>{{ run.changed }}</td></tr>
-    {% endfor %}</tbody>
-  </table>
-</div>
-  {% else %}<p>暂无同步记录。</p>{% endif %}
-</section>
-{% if sync_status.errors %}
-<section>
-  <h2>失败日志</h2>
-  <ul>{% for error in sync_status.errors %}
-    <li>批次 {{ error.run_id }} · {{ error.source }} · {{ error.message }}</li>
-  {% endfor %}</ul>
-</section>
-{% endif %}
-</details>
-{% endif %}
+{% if sync_status %}{% include "partials/sync_diagnostics.html" %}{% endif %}
 {% if settings_minutes is defined %}{% include "preferences.html" %}{% endif %}
 {% endblock %}

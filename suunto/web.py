@@ -27,7 +27,7 @@ from .access import Access, AccessBusy
 from .amap import amap_router
 from . import VERSION
 from .library import library_router
-from .maintenance import volume_lock
+from .maintenance import backup_reminder, volume_lock
 from .maintenance_routes import maintenance_router
 from .config import Config
 from .reports import WELLNESS_FIELDS, mapping_fields, midnight
@@ -37,6 +37,7 @@ from .sync import SOURCES, Synchronizer, TZ
 from .views import lower_bound
 from .web_shared import HOME_HEADERS, NO_CACHE, SOURCE_LABELS, TEMPLATES, local_transport
 from .web_security import RequestSecurity
+from .wellness_fields import inspect_entry_fields
 
 
 LOG = logging.getLogger(__name__)
@@ -599,6 +600,24 @@ def create_app(data_dir=None, *, client=None):
                    for name, meta in SOURCES.items()]
         prefs = config.read()
         map_settings = amap_config.read()
+        goal_sports = [row["sport"] for row in store.query("""
+            SELECT DISTINCT coalesce(nullif(json_extract(payload, '$.activityName'), ''), '未标注运动类型') AS sport
+            FROM records WHERE source='workouts' ORDER BY sport
+        """)]
+        field_diagnostics = {}
+        for src in ("sleep", "recovery"):
+            latest = store.query(
+                "SELECT occurred_at, payload FROM records WHERE source=? ORDER BY occurred_at DESC LIMIT 1",
+                (src,),
+            )
+            if latest:
+                field_diagnostics[src] = {
+                    "at": latest[0]["occurred_at"],
+                    "fields": inspect_entry_fields(
+                        src, json.loads(latest[0]["payload"]),
+                        prefs.get("wellness_fields", {}), prefs.get("sleep_stage_unit", "seconds"),
+                    ),
+                }
         return TEMPLATES.TemplateResponse(
             request=request, name="dashboard.html",
             context={"title": "设置", "saved": saved, "preferences_saved": preferences_saved,
@@ -608,6 +627,8 @@ def create_app(data_dir=None, *, client=None):
                      "message": message, "oauth_error": oauth_error,
                      "settings_minutes": config.load(), "discovery": discovery, "sync_status": status,
                      "sources": sources, "source_labels": SOURCE_LABELS, "prefs": prefs,
+                     "goal_sports": goal_sports, "field_diagnostics": field_diagnostics,
+                     "backup_reminder": backup_reminder(store.path.parent, account_has_data()),
                      "target_window": target_window,
                      "diagnostics_open": diagnostics or request.query_params.get("diagnostics") == "true",
                      "access_protected": access.enabled(), "connection": mcp_state(),
@@ -641,19 +662,32 @@ def create_app(data_dir=None, *, client=None):
     async def save_preferences(request: Request,
                                section: Annotated[str, Form()] = "",
                                weekly_km: Annotated[str, Form()] = "",
+                               weekly_goal_metric: Annotated[str, Form()] = "km",
+                               weekly_goal_value: Annotated[str, Form()] = "",
+                               weekly_goal_sport: Annotated[str, Form()] = "",
                                step_goal: Annotated[str | None, Form()] = None,
                                primary_source: Annotated[str | None, Form()] = None,
                                sleep_stage_unit: Annotated[str, Form()] = "seconds"):
         if section not in ("", "goal", "fields"):
             raise HTTPException(422, "未知的显示偏好。")
         if section == "goal":
+            metric = weekly_goal_metric if weekly_goal_metric in ("km", "hours", "climb") else "km"
+            raw_val = weekly_goal_value if weekly_goal_value.strip() else weekly_km
+            max_val = {"km": 10000, "hours": 168, "climb": 100000}[metric]
             try:
-                distance_goal = lower_bound(weekly_km, 10000)
-                if distance_goal == 0:
+                goal_val = lower_bound(raw_val, max_val)
+                if goal_val == 0:
                     raise ValueError
             except ValueError as exc:
                 raise HTTPException(422, "训练目标无效。") from exc
-            await asyncio.to_thread(config.update, {"weekly_km": distance_goal})
+            sport_val = weekly_goal_sport.strip()[:60]
+            updates = {
+                "weekly_goal_metric": metric,
+                "weekly_goal_value": goal_val,
+                "weekly_goal_sport": sport_val,
+                "weekly_km": goal_val if metric == "km" and not sport_val else None,
+            }
+            await asyncio.to_thread(config.update, updates)
             return RedirectResponse("/settings?preferences_saved=true#preferences", status_code=303, headers=NO_CACHE)
         if sleep_stage_unit not in ("seconds", "minutes", "ms"):
             raise HTTPException(422, "睡眠阶段单位无效。")

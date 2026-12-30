@@ -1,9 +1,25 @@
+{% set goal_metric = prefs.weekly_goal_metric or 'km' %}
+{% set goal_val = prefs.weekly_goal_value if prefs.weekly_goal_value is not none else prefs.weekly_km %}
+{% set goal_sport = prefs.weekly_goal_sport or '' %}
 <details id="preferences" class="settings-details"{% if preferences_saved or request.query_params.get('edit_preferences') %} open{% endif %}>
   <summary>每周运动目标</summary>
-  {% if preferences_saved %}<p class="notice" role="status">每周距离目标已保存。</p>{% endif %}
+  {% if preferences_saved %}<p class="notice" role="status">每周运动目标已保存。</p>{% endif %}
   <form action="/preferences" method="post" class="controls">
-    <label>每周距离目标（km）<input name="weekly_km" type="number" min="0.1" step="0.1" value="{{ prefs.weekly_km or '' }}"></label>
-    <button name="section" value="goal">保存距离目标</button>
+    <label>目标维度
+      <select name="weekly_goal_metric">
+        <option value="km"{% if goal_metric == 'km' %} selected{% endif %}>每周距离（km）</option>
+        <option value="hours"{% if goal_metric == 'hours' %} selected{% endif %}>每周时长（小时）</option>
+        <option value="climb"{% if goal_metric == 'climb' %} selected{% endif %}>每周爬升（m）</option>
+      </select>
+    </label>
+    <label>目标数值<input name="weekly_goal_value" type="number" min="0.1" step="0.1" value="{{ goal_val or '' }}"></label>
+    <label>限定运动类型
+      <select name="weekly_goal_sport">
+        <option value="">全部运动</option>
+        {% for sp in goal_sports|default([]) %}<option value="{{ sp }}"{% if sp == goal_sport %} selected{% endif %}>{{ sp }}</option>{% endfor %}
+      </select>
+    </label>
+    <button name="section" value="goal">保存每周目标</button>
   </form>
 </details>
 <section id="amap-settings">

@@ -103,7 +103,7 @@
     <div><dt>匹配记录</dt><dd>{{ count }} 条</dd></div>
   </dl>
   {% if criteria %}
-  {% set filter_labels = {'sport': '运动类型', 'q': '关键词', 'km': '最短距离（km）', 'minutes': '最短时长（分钟）', 'tss': '最低 TSS'} %}
+  {% set filter_labels = {'sport': '运动类型', 'q': '关键词', 'tag': '训练标签', 'gear': '装备 / 跑鞋', 'km': '最短距离（km）', 'minutes': '最短时长（分钟）', 'tss': '最低 TSS'} %}
   <ul class="controls filter-tags" aria-label="沿用的活动筛选">
     {% for key, value in criteria.items() %}<li class="export-filter">{{ filter_labels[key] }} {{ value }}</li>{% endfor %}
   </ul>
@@ -127,7 +127,7 @@
           <button class="secondary" name="purpose" value="archive" aria-describedby="archive-contents">下载原始 CSV</button>
           <button class="secondary" name="purpose" value="columns" aria-describedby="columns-contents">下载完整分列 CSV</button>
         </div>
-        <p class="meta" id="columns-contents">完整分列版含记录编号、名称、完整时间和指标列，便于在表格软件中分析。</p>
+        <p class="meta" id="columns-contents">完整分列版含记录编号、名称、完整时间、指标列及本地训练日志（标签、装备、RPE、笔记），便于在表格软件中分析。</p>
       </div>
     </div>
     <p class="meta">要备份整个看板，请使用<a href="/maintenance#backup">维护页的 ZIP 备份</a>。</p>

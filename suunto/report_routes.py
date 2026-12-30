@@ -14,7 +14,7 @@ from .reports import (acwr_series, aerobic_efficiency_series, aurora_week, daily
                       period_block_comparison, period_summary, pmc_series, recovery_baselines,
                       resolved_sleep_day, sleep_day_breakdown, sleep_range_breakdown, sleep_sessions,
                       sparkline_points, sport_breakdown, sport_counts, sport_name, training_milestones,
-                      week_bar_chart, weekly_progress, wellness)
+                      week_bar_chart, weekly_goal_progress, weekly_progress, wellness, workout_peer_baseline)
 from .sync import TZ
 from .views import (covers, local_return, lower_bound, numeric, records, summary, workout_chart,
                     workout_filter, workout_metrics, workout_page, workout_sql, workout_value)
@@ -40,17 +40,8 @@ def data_notice(store, source, begin, end, *, covered, has_records, missing_metr
         return (f"{label} · 所选日期尚未到来。", None)
     if not covered:
         start, finish = begin.isoformat() if begin else None, end.isoformat() if end else None
-        failure = store.query("""
-            SELECT start_at, end_at, 1 AS retryable FROM sync_windows
-            WHERE source=? AND (? IS NULL OR end_at>?) AND (? IS NULL OR start_at<?)
-            UNION ALL
-            SELECT start_at, end_at, 0 FROM sync_failures
-            WHERE source=? AND (end_at IS NULL OR ? IS NULL OR end_at>?)
-                           AND (start_at IS NULL OR ? IS NULL OR start_at<?)
-            ORDER BY retryable DESC, start_at LIMIT 1
-            """, (source, start, start, finish, finish, source, start, start, finish, finish))
-        if failure:
-            item = failure[0]
+        item = store.failure_window(source, start, finish)
+        if item:
             if item["retryable"]:
                 args.update(window_start=item["start_at"], window_end=item["end_at"])
                 source_link = "/settings?" + urlencode(args) + "#sync-window-target"
@@ -233,6 +224,7 @@ def report_router(store, config, dashboard, mcp_state, retry_after, account_has_
         week = weekly_progress(data, previous_rows, midnight(week_start), today, intervals)
         week_rows = [(at, row) for at, row in data if at[:10] >= week_start.isoformat()]
         week_sports = sport_breakdown(week_rows, week["covered"])
+        goal_progress = weekly_goal_progress(week_rows, week, preferences)
         rolling_start = chosen - timedelta(days=6)
         rolling_workouts = records(store, "workouts", midnight(rolling_start), selected_end)
         rolling_sleep = records(
@@ -294,7 +286,7 @@ def report_router(store, config, dashboard, mcp_state, retry_after, account_has_
                      "week_inline_chart": week_inline_chart, "sleep_spark": sleep_spark, "training_sparks": training_sparks,
                      "last_sync": stats["last_success_at"],
                      "sync_warning": warning, "freshness": store.home_sources(SOURCE_LABELS, stats["source_success"]),
-                     "weekly_goal": preferences.get("weekly_km"), "review_days": snapshots,
+                     "weekly_goal": preferences.get("weekly_km"), "goal_progress": goal_progress, "review_days": snapshots,
                      "selected": selected, "week_from": review_start,
                      "week_to": review_end, "review_charts": review_charts,
                      "previous_day": chosen - timedelta(days=1) if chosen - timedelta(days=1) >= earliest else None,
@@ -476,7 +468,7 @@ def report_router(store, config, dashboard, mcp_state, retry_after, account_has_
             summary, empty_action = notice
             notice = None
         export_query = urlencode({"source": "workouts", "start": first or "", "end": last or "",
-                                  **{key: search_state[key] for key in ("sport", "q", "km", "minutes", "tss")}})
+                                  **{key: search_state[key] for key in ("sport", "q", "tag", "gear", "km", "minutes", "tss")}})
         current_page = "/activities?" + urlencode({"start": first or "", "end": last or "", "page": page,
                                                  **activity_view, "return_to": filters["review_return"] or ""})
         filter_values = {"start": first or "", "end": last or "", **search_state,
@@ -535,12 +527,25 @@ def report_router(store, config, dashboard, mcp_state, retry_after, account_has_
             if matches:
                 recommended_url = "/compare?" + urlencode({"first": matches[0]["record_key"], "second": id,
                                                            "sport": sport_name(row), "return_to": detail_url})
+        peer_baseline = None
+        if stamp:
+            peer_begin = (datetime.fromisoformat(stamp) - timedelta(days=90)).isoformat()
+            p_where, p_params = workout_filter(
+                "source='workouts' AND record_key!=? AND occurred_at>=? AND occurred_at<=?",
+                [id, peer_begin, stamp], sport=sport_name(row),
+            )
+            peer_rows = [
+                (item["occurred_at"], json.loads(item["payload"]))
+                for item in store.query(f"SELECT occurred_at, payload FROM records WHERE {p_where}", p_params)
+            ]
+            peer_baseline = workout_peer_baseline(row, peer_rows)
         metrics = workout_metrics(row)
         key_labels = ("距离（km）", "时长（分钟）", "平均配速（min/km）", "平均速度（km/h）", "平均心率（bpm）", "TSS")
         return dashboard(request, row.get("workoutName") or sport_name(row), workout=row, workout_id=id,
                          workout_at=found[0]["occurred_at"],
                          workout_note=store.workout_note(id),
                          workout_taxonomy=store.workout_taxonomy(),
+                         peer_baseline=peer_baseline,
                          note_saved=request.query_params.get("saved") == "1",
                          metrics={key: metrics[key] for key in key_labels if key in metrics},
                          extra_metrics={key: value for key, value in metrics.items() if key not in key_labels},

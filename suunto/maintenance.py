@@ -212,6 +212,25 @@ def last_verified_backup(directory):
     return report["verified_at"] if report else None
 
 
+def backup_reminder(directory, has_data, *, max_age_days=30):
+    """Return a gentle reminder when local data exists but no recent verified backup is on record."""
+    if not has_data:
+        return None
+    report = backup_status(directory)
+    if not report or not report.get("verified_at"):
+        return "本地已有同步记录，尚未完成过备份验证。建议定期前往维护页下载 ZIP 快照。"
+    try:
+        verified = datetime.fromisoformat(report["verified_at"])
+        if verified.tzinfo is None:
+            verified = verified.replace(tzinfo=TZ)
+        age_days = (datetime.now(TZ) - verified.astimezone(TZ)).days
+    except ValueError:
+        return None
+    if age_days >= max_age_days:
+        return f"距离最近一次备份验证已过去 {age_days} 天，建议前往维护页下载最新快照。"
+    return None
+
+
 def restore_component(archive, snapshot, directory, component):
     filename = COMPONENTS[component]
     target = directory / filename

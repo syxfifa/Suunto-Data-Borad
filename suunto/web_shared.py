@@ -5,8 +5,11 @@ from pathlib import Path
 
 from fastapi.templating import Jinja2Templates
 
+from . import VERSION
+
 
 TEMPLATES = Jinja2Templates(directory=Path(__file__).with_name("templates"))
+TEMPLATES.env.globals["app_version"] = VERSION
 NO_CACHE = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
 # Browsers can send Origin: null on a form POST from a no-referrer page.
 HOME_HEADERS = {**NO_CACHE, "Referrer-Policy": "same-origin"}

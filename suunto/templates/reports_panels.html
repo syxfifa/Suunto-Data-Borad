@@ -9,6 +9,7 @@
   <p>{{ workout.activityName or '未标注运动类型' }} · {{ workout_at or '—' }}</p>
   {% if workout.description %}<p>{{ workout.description }}</p>{% endif %}
   <dl class="workout-key-metrics">{% for label, value in metrics.items() %}<div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>{% endfor %}</dl>
+  {% if peer_baseline %}<p class="meta peer-baseline-strip">较近 90 天同类均值（{{ peer_baseline.count }} 场 {{ peer_baseline.sport }}）：{{ peer_baseline.summary }}</p>{% endif %}
   {% if extra_metrics %}<details><summary>完整运动指标</summary>
     <dl>{% for label, value in extra_metrics.items() %}<div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>{% endfor %}</dl>
   </details>{% endif %}
@@ -70,7 +71,7 @@
       {% if workout_note and workout_note.updated_at %}<span class="meta">上次更新 {{ workout_note.updated_at[:16]|replace('T', ' ') }}</span>{% endif %}
     </div>
   </form>
-  <script src="/static/workout-notes.js?v=1.0.45" defer></script>
+  <script src="/static/workout-notes.js?v={{ app_version }}" defer></script>
 </section>
 {% endif %}
 {% if comparison %}

@@ -264,10 +264,9 @@
         </ul>
         {% endif %}
       </div>
-      {% if weekly_goal and week.km is not none %}
-      {% set goal_pct = [((week.km / weekly_goal) * 100)|round|int, 100]|min %}
-      <div class="hud-goal-ring" style="--pct: {{ goal_pct }}%" aria-label="本周距离目标完成 {{ goal_pct }}%">
-        <span>{{ goal_pct }}%</span>
+      {% if goal_progress and goal_progress.pct is not none %}
+      <div class="hud-goal-ring" style="--pct: {{ goal_progress.pct }}%" title="{{ goal_progress.title }}：{{ amount(goal_progress.current) }} / {{ amount(goal_progress.target) }} {{ goal_progress.unit }}" aria-label="{{ goal_progress.title }}完成 {{ goal_progress.pct }}%">
+        <span>{{ goal_progress.pct }}%</span>
       </div>
       {% endif %}
     </div>
@@ -364,30 +363,27 @@
 </div>
 {% if request.query_params.get('chart_view') != 'table' %}
 <script src="/static/chart.umd.min.js" defer></script>
-<script src="/static/charts.js?v=1.0.40" defer></script>
+<script src="/static/charts.js?v={{ app_version }}" defer></script>
 {% else %}
 <p class="meta">当前为数据表视图。 <a href="{{ request.url.path }}?{{ request.query_params.items()|rejectattr('0', 'equalto', 'chart_view')|list|urlencode }}">返回图表</a></p>
 {% endif %}
-<section id="overview-summary" class="hud-panel">
+<section id="overview-summary" class="hud-panel compact-summary">
   <div class="section-heading hud-card-header">
     <h2>活动汇总 · {{ period_label }}</h2>
     <a class="hud-action-link" href="{{ summary_link }}">查看{{ {'week': '本周', 'month': '本月', '7': '这 7 天', '28': '这 28 天'}[overview] }}的训练趋势</a>
   </div>
   {{ date_links(period_links, "活动汇总时间范围") }}
-  <p class="meta">{{ period_start }} 至 {{ period_end[:16]|replace('T', ' ') }} · 北京时间</p>
+  <p class="meta">{{ period_start }} 至 {{ period_end[:16]|replace('T', ' ') }} · 北京时间 · {{ coverage_status(period, [period.km, period.minutes]) }}{% if period.confirmed_until and not period.covered %} · 最近确认至 {{ period.confirmed_until[:16]|replace('T', ' ') }}{% endif %}</p>
   <dl class="metrics">
     {% for label, value in [('活动次数', period.n), ('距离（km）', period.km), ('时长（分钟）', period.minutes)] %}
     <div><dt>{{ label }}</dt><dd>{{ amount(value) }}</dd></div>
     {% endfor %}
   </dl>
-  <p class="meta">{{ coverage_status(period, [period.km, period.minutes]) }}
-    {% if period.confirmed_until and not period.covered %} · 最近确认至 {{ period.confirmed_until[:16]|replace('T', ' ') }}{% endif %}
-  </p>
-  {% if weekly_goal and overview == "week" %}
+  {% if goal_progress and overview == "week" %}
   <div class="goal">
-    <h3>每周距离目标</h3>
-    <p><strong>{{ amount(period.km) }}</strong> / {{ weekly_goal }} km</p>
-    {% if period.km is not none %}<meter min="0" max="{{ weekly_goal }}" value="{{ [period.km, weekly_goal]|min }}" aria-label="每周距离目标进度"></meter>{% endif %}
+    <h3>{{ goal_progress.title }}</h3>
+    <p><strong>{{ amount(goal_progress.current) }}</strong> / {{ amount(goal_progress.target) }} {{ goal_progress.unit }}</p>
+    {% if goal_progress.current is not none %}<meter min="0" max="{{ goal_progress.target }}" value="{{ [goal_progress.current, goal_progress.target]|min }}" aria-label="{{ goal_progress.title }}进度"></meter>{% endif %}
   </div>
   {% endif %}
   {% if prior or period_sports %}

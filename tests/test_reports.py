@@ -12,7 +12,9 @@ from suunto.reports import (acwr_series, aerobic_efficiency_series, aurora_week,
                             daily_report, dates, hr_zone_distribution, intensity_charts, midnight,
                             period_block_comparison, period_summary, pmc_series, recovery_baselines,
                             sparkline_points, sport_breakdown, training_milestones, week_bar_chart,
-                            weekly_progress, wellness)
+                            weekly_goal_progress, weekly_progress, wellness, workout_peer_baseline)
+from suunto.wellness_fields import inspect_entry_fields
+from suunto.maintenance import backup_reminder
 from suunto.store import Store
 from suunto.sync import Synchronizer, TZ
 from suunto.web import create_app
@@ -727,3 +729,65 @@ class ReportsTest(unittest.TestCase):
                 home_today = browser.get("/").text
                 self.assertIn(f"复盘日期 <time datetime=\"{today}\">{today}</time>", home_today)
                 self.assertNotIn("已自动展示昨日", home_today)
+
+    def test_review_improvements_field_diagnostics_goal_modes_export_notes_peer_and_backup(self):
+        # 1. Field diagnostics exposes keys/status without private values
+        diag = inspect_entry_fields("recovery", {"entryData": {"Balance": 0.8, "HRV": 65, "RestingHRBpm": 48, "CustomX": 999}}, {})
+        by_key = {row["key"]: row["status"] for row in diag}
+        self.assertIn("内置核心字段", by_key["Balance"])
+        self.assertIn("缺少明确单位字段", by_key["HRV"])
+        self.assertIn("静息心率", by_key["RestingHRBpm"])
+        self.assertIn("未映射", by_key["CustomX"])
+
+        # 2. Multi-metric & sport-scoped weekly goal progress
+        w_rows = [
+            ("2026-02-10T07:00:00+08:00", {"activityName": "Running", "totalDistance": 10000, "totalTimeSeconds": 3600, "summary": {"ascent": 200}}),
+            ("2026-02-11T07:00:00+08:00", {"activityName": "Cycling", "totalDistance": 50000, "totalTimeSeconds": 5400, "summary": {"ascent": 600}}),
+        ]
+        week_sum = {"covered": True, "km": 60.0, "minutes": 150.0, "climb": 800}
+        run_goal = weekly_goal_progress(w_rows, week_sum, {"weekly_goal_metric": "km", "weekly_goal_value": 20, "weekly_goal_sport": "Running"})
+        self.assertEqual((run_goal["current"], run_goal["pct"]), (10.0, 50))
+        climb_goal = weekly_goal_progress(w_rows, week_sum, {"weekly_goal_metric": "climb", "weekly_goal_value": 1000})
+        self.assertEqual((climb_goal["current"], climb_goal["pct"]), (800, 80))
+
+        # 3. Workout peer baseline comparison
+        peers = [
+            ("2026-01-20T07:00:00+08:00", {"activityName": "Running", "totalDistance": 10000, "totalTimeSeconds": 3300, "hrAvgValue": 155}),
+            ("2026-01-28T07:00:00+08:00", {"activityName": "Running", "totalDistance": 10000, "totalTimeSeconds": 3300, "hrAvgValue": 155}),
+        ]
+        current = {"activityName": "Running", "totalDistance": 10000, "totalTimeSeconds": 3000, "hrAvgValue": 150}
+        peer = workout_peer_baseline(current, peers)
+        self.assertIsNotNone(peer)
+        self.assertIn("配速比均值快", peer["summary"])
+        self.assertIn("均心率 -5 bpm", peer["summary"])
+
+        # 4. End-to-end: settings diagnostics + backup reminder + export CSV with local notes & share privacy
+        with TemporaryDirectory() as directory:
+            store = Store(directory)
+            store.initialize()
+            run = store.start("fixture", "2026-02-15T10:00:00+08:00")
+            store.commit(run, "workouts", [
+                ("w1", "2026-01-20T07:00:00+08:00", peers[0][1]),
+                ("w2", "2026-01-28T07:00:00+08:00", peers[1][1]),
+                ("w3", "2026-02-10T07:00:00+08:00", current),
+            ])
+            store.commit(run, "recovery", [("r1", "2026-02-10T07:00:00+08:00", {"entryData": {"Balance": 0.8, "RestingHRBpm": 48}})])
+            store.save_workout_note("w3", tags="节奏跑", gear="Vaporfly 3", rpe=7, note="体感顺畅")
+            self.assertIsNotNone(backup_reminder(directory, True))
+
+            with TestClient(create_app(directory)) as browser:
+                settings_html = browser.get("/settings", params={"diagnostics": "true"}).text
+                self.assertIn("24/7 原始字段体检", settings_html)
+                self.assertIn("RestingHRBpm", settings_html)
+                self.assertIn("尚未完成过备份验证", settings_html)
+
+                detail_html = browser.get("/workout", params={"id": "w3"}).text
+                self.assertIn("较近 90 天同类均值", detail_html)
+
+                # Columns CSV includes local notes and supports tag filter; Share CSV omits private notes
+                cols_csv = browser.get("/export.csv", params={"source": "workouts", "purpose": "columns", "tag": "节奏跑"}).text
+                self.assertIn("Vaporfly 3", cols_csv)
+                self.assertIn("体感顺畅", cols_csv)
+                share_csv = browser.get("/export.csv", params={"source": "workouts", "purpose": "share", "tag": "节奏跑"}).text
+                self.assertNotIn("Vaporfly 3", share_csv)
+                self.assertNotIn("体感顺畅", share_csv)

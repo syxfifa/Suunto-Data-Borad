@@ -974,3 +974,13 @@ tr[id^="source-status-"]:target { background: rgba(56, 217, 245, 0.14); }
 .note-tag-chip { color: var(--accent); border-color: rgba(56, 217, 245, 0.35); }
 .note-gear-chip { color: var(--emerald); border-color: rgba(52, 235, 139, 0.35); }
 .note-rpe-chip { color: var(--amber); border-color: rgba(255, 139, 61, 0.35); font-family: var(--mono); }
+.peer-baseline-strip {
+  margin-block: .6rem;
+  padding: .45rem .7rem;
+  border-radius: .45rem;
+  background: rgba(56, 217, 245, 0.08);
+  border: 1px solid rgba(56, 217, 245, 0.25);
+  color: var(--ink);
+}
+.backup-reminder { border-color: rgba(255, 139, 61, 0.42); background: rgba(255, 139, 61, 0.1); }
+.compact-summary .metrics { margin-block: .5rem; }

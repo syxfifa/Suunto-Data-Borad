@@ -1,7 +1,7 @@
 """SQLite storage for observed MCP records and synchronization state."""
 
 from contextlib import contextmanager
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import json
 import sqlite3
@@ -217,6 +217,23 @@ class Store:
     def query(self, statement, params=()):
         with self.connect() as db:
             return [dict(row) for row in db.execute(statement, params)]
+
+    def failure_window(self, source, start, finish):
+        """Find the highest-priority sync failure overlapping [start, finish), preferring retryable sync_windows."""
+        rows = self.query("""
+            SELECT start_at, end_at, 1 AS retryable FROM sync_windows
+            WHERE source=? AND (? IS NULL OR end_at>?) AND (? IS NULL OR start_at<?)
+            ORDER BY start_at LIMIT 1
+            """, (source, start, start, finish, finish))
+        if rows:
+            return rows[0]
+        fallback = self.query("""
+            SELECT start_at, end_at, 0 AS retryable FROM sync_failures
+            WHERE source=? AND (end_at IS NULL OR ? IS NULL OR end_at>?)
+                           AND (start_at IS NULL OR ? IS NULL OR start_at<?)
+            ORDER BY start_at LIMIT 1
+            """, (source, start, start, finish, finish))
+        return fallback[0] if fallback else None
 
     def claim_review(self, source, age, today, start, end):
         """Limit repeated scans to previously verified dates and one attempt per day."""

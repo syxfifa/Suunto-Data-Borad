@@ -152,3 +152,46 @@ def sleep_category(data, overrides):
     elif type(raw_type) is not int:
         raw_type = None
     return None, raw_type
+
+
+METRIC_LABELS = {
+    "bedtime": "入睡时间", "wake": "醒来时间", "sleep_kind": "睡眠类别", "is_nap": "午睡标记",
+    "deep": "深睡时长", "light": "浅睡时长", "rem": "REM 时长", "quality": "睡眠质量",
+    "hrv": "HRV（ms）", "resting_hr": "静息心率（bpm）",
+}
+
+
+def inspect_entry_fields(source, sample_row, overrides, stage_unit="seconds"):
+    """Inspect keys in one observed sleep/recovery entryData without exposing private values."""
+    data = sample_row.get("entryData") if isinstance(sample_row, dict) else None
+    if not isinstance(data, dict):
+        return []
+    matches, units = _matches(tuple(data))
+    override_by_field = {field: metric for metric, field in (overrides or {}).items() if field}
+    rows = []
+    for key in sorted(data):
+        val = data[key]
+        kind = "bool" if isinstance(val, bool) else type(val).__name__
+        norm = key.casefold().replace("_", "").replace("-", "")
+        if key in override_by_field:
+            metric = override_by_field[key]
+            status = f"已匹配（手动映射 → {METRIC_LABELS.get(metric, metric)}）"
+        elif key in ("Duration", "Balance", "StressState", "SleepId"):
+            status = "内置核心字段"
+        elif norm in _ALIASES:
+            metric, unit = _ALIASES[norm]
+            matched_field, _ = matches.get(metric, (None, None))
+            if matched_field is None:
+                status = f"已跳过（{METRIC_LABELS.get(metric, metric)} 存在同名歧义字段）"
+            elif unit == "from_record":
+                resolved_val, resolved_unit = reading(data, metric, overrides or {}, stage_unit)
+                if resolved_val is None:
+                    status = f"已跳过（命中 {METRIC_LABELS.get(metric, metric)}，但缺少明确单位字段）"
+                else:
+                    status = f"已识别 → {METRIC_LABELS.get(metric, metric)}（单位 {resolved_unit or '原值'}）"
+            else:
+                status = f"已识别 → {METRIC_LABELS.get(metric, metric)}"
+        else:
+            status = "未映射（原样保留）"
+        rows.append({"key": key, "type": kind, "status": status})
+    return rows

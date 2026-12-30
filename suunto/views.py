@@ -273,7 +273,7 @@ def chart(title, labels, columns, kind="line"):
     return {"title": title, "labels": labels, "columns": columns, "kind": kind}
 
 
-def export_filter(source, start, end, *, sport="", search="", minimums=None):
+def export_filter(source, start, end, *, sport="", search="", minimums=None, tag="", gear=""):
     # Export includes local historical routes removed from the remote list.
     where = ["source=?"] if source else []
     parameters = [source] if source else []
@@ -283,12 +283,12 @@ def export_filter(source, start, end, *, sport="", search="", minimums=None):
             parameters.append(value.isoformat())
     clause = " AND ".join(where) or "1=1"
     if source == "workouts":
-        return workout_filter(clause, parameters, sport, search, minimums)
+        return workout_filter(clause, parameters, sport, search, minimums, tag=tag, gear=gear)
     return clause, parameters
 
 
 def csv_cells(store, source=None, start=None, end=None, *, format="raw", share=False,
-              sport="", search="", minimums=None, hrv_field=None):
+              sport="", search="", minimums=None, hrv_field=None, tag="", gear=""):
     buffer = StringIO()
     writer = csv.writer(buffer)
 
@@ -300,14 +300,20 @@ def csv_cells(store, source=None, start=None, end=None, *, format="raw", share=F
             ("=", "+", "-", "@")) else item for item in values])
         return buffer.getvalue()
 
-    clause, parameters = export_filter(source, start, end, sport=sport, search=search, minimums=minimums)
+    clause, parameters = export_filter(source, start, end, sport=sport, search=search, minimums=minimums,
+                                       tag=tag, gear=gear)
     raw = format == "raw" and not share
     fields = ("source", "date") if share else ("source", "record_key", "occurred_at")
     columns = ("activity_type", "distance_km", "duration_min", "avg_hr_bpm", "tss", "elevation_gain_m",
                "sleep_hours", "body_resources_percent", "stress_state", "steps", "energy_kcal")
-    yield "\ufeff" + line(fields + (("payload",) if raw else columns + (() if share else ("name", "provider")) + ("pte", "hrv_ms")))
+    note_headers = () if share else ("tags", "gear", "rpe", "note")
+    yield "\ufeff" + line(fields + (("payload",) if raw else columns + (() if share else ("name", "provider")) + ("pte", "hrv_ms") + note_headers))
     # StreamingResponse may advance this iterator on different worker threads.
     with store.connect(check_same_thread=False) as db:
+        notes_by_key = {}
+        if not raw and not share:
+            for n_row in db.execute("SELECT record_key, tags, gear, rpe, note FROM workout_notes"):
+                notes_by_key[n_row[0]] = (n_row[1] or "", n_row[2] or "", n_row[3], n_row[4] or "")
         cursor = db.execute(f"""
             SELECT source, record_key, occurred_at, payload FROM records WHERE {clause}
             ORDER BY source, occurred_at, record_key
@@ -341,4 +347,5 @@ def csv_cells(store, source=None, start=None, end=None, *, format="raw", share=F
                              numeric(data.get("StressState")), step, energy)
             private = () if share else (payload.get("workoutName") or payload.get("description"), payload.get("Source"))
             hrv = numeric(reading(data, "hrv", {"hrv": hrv_field})[0]) if name == "recovery" else None
-            yield line(prefix + metric_values + private + (workout_value(payload, "pte"), hrv))
+            note_vals = () if share else (notes_by_key.get(key, ("", "", None, "")) if name == "workouts" else ("", "", None, ""))
+            yield line(prefix + metric_values + private + (workout_value(payload, "pte"), hrv) + note_vals)

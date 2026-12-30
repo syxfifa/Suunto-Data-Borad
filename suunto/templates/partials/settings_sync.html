@@ -1,0 +1,87 @@
+<nav class="section-nav" aria-label="设置页分区">
+  <a href="#suunto">连接与同步</a><a href="/settings?diagnostics=true#sync-details">同步详情与诊断</a><a href="#amap-settings">高德地图</a><a href="/export">导出数据</a><a href="/maintenance">维护</a>
+</nav>
+{% if saved %}<p class="notice" role="status">已保存同步间隔。</p>{% endif %}
+{% if backup_reminder %}<p class="notice backup-reminder" role="status">{{ backup_reminder }} <a href="/maintenance#backup">前往维护页备份</a></p>{% endif %}
+<p>看板密码{{ '已启用' if access_protected else '未启用' }}。{% if not access_protected %}
+能访问当前端口的设备可查看训练与健康数据，请在 NAS 防火墙限制来源。{% endif %}
+<a href="/maintenance#access">管理访问控制</a></p>
+<div class="settings-grid" id="suunto">
+<section id="sync" class="authorization">
+  <h2>Suunto 连接与同步</h2>
+  {% set scheduler = sync_status.scheduler %}
+  <p>自动同步调度：{% if scheduler.status == 'running' %}正常{% elif scheduler.status == 'recovering' %}遇到错误，正在自动重试{% elif scheduler.status == 'stalled' %}长时间未响应，请查看容器日志{% else %}正在启动{% endif %}。
+    {% if scheduler.checked_at %}最近检查 {{ local_time(scheduler.checked_at) }}。{% endif %}
+  </p>
+  {% if oauth_error %}<p role="alert">{{ oauth_error }}</p>{% endif %}
+  {% if connection == 'authorization_required' or oauth_error or request.url.path == '/oauth/callback' %}
+    <p>完成 Suunto 授权后，浏览器会返回当前看板并开始同步。</p>
+    {% if request.url.path == '/oauth/callback' %}
+    <a class="button secondary" href="/settings">返回设置重新连接 Suunto</a>
+    {% else %}
+    <form method="post" action="/oauth/start">
+      {% if account_has_data %}
+      <p id="account-isolation">此数据卷已有 Suunto 数据或同步进度。请在 Suunto 登录页选原账号。换账号请在独立项目目录部署，使用独立的数据目录。</p>
+      <p><label><input type="checkbox" name="same_account" value="true" aria-describedby="account-isolation" required>我将继续使用原 Suunto 账号</label></p>
+      {% endif %}
+      <button>{{ '重新连接 Suunto' if account_has_data or prefs.suunto_connected_before else '连接 Suunto' }}</button>
+    </form>
+    {% endif %}
+  {% else %}
+    {% if connection == 'ready' %}<p>Suunto 已连接。</p>
+    {% elif connection == 'probing' %}<p>正在检查 Suunto 连接。</p>
+    {% else %}<p role="status">{{ discovery.message or 'Suunto 连接异常。' }}</p>{% endif %}
+    <p>上次完整同步 {{ local_time(sync_status.last_success_at) }}</p>
+    {% set watching = sync_status.running or sync_status.incremental_pending or sync_status.backfill_active
+       or request.query_params.get('job') == 'started' or request.query_params.get('authorized') == 'true' %}
+    <p id="sync-progress" role="status" data-watch="{{ 'true' if watching else 'false' }}">
+      {% if sync_status.retry_after %}Suunto 正在限流。约 {{ sync_status.retry_after }} 秒后可重试。
+      {% elif sync_status.running %}同步任务进行中{% if sync_status.current_source %} · {{ source_labels.get(sync_status.current_source, sync_status.current_source) }}{% endif %}。
+      {% elif sync_status.incremental_pending or sync_status.backfill_active %}同步已排队。
+      {% elif sync_status.runs %}最近一次同步处理 {{ sync_status.runs[0].received }} 条，新增或更新 {{ sync_status.runs[0].changed }} 条。{% endif %}
+    </p>
+    {% if request.query_params.get('authorized') == 'true' %}
+    <a id="oauth-activities" class="button secondary" href="/activities?start=&amp;end="{% if not oauth_workouts_ready %} hidden{% endif %}>查看已同步活动</a>
+    {% endif %}
+    <noscript><p>刷新设置页可查看最新进度。</p></noscript>
+    <script defer src="/static/sync-progress.js?v={{ app_version }}"></script>
+    <div class="controls">
+      <form method="post" action="/sync"><button{% if sync_status.retry_after %} disabled{% endif %}>立即同步</button></form>
+      {% if connection == 'error' %}
+      <form method="post" action="/probe"><button class="secondary"{% if sync_status.retry_after %} disabled{% endif %}>重新探测</button></form>
+      <a href="/maintenance">管理 Suunto 账号</a>
+      {% endif %}
+    </div>
+  {% endif %}
+  {% set pending = sync_status.backfill_pending %}
+  <details id="sync-history" class="settings-details"{% if pending or sync_status.backfill_active or request.query_params.get('job') == 'pause' %} open{% endif %}>
+    <summary>同步更早历史{% if pending %}（预计剩余 {{ sync_status.backfill_remaining }} 个窗口）{% endif %}</summary>
+    <p class="meta">默认自动同步近 28 天；扩展更早范围时会自动跳过已覆盖时段，优先拉取运动、睡眠与日常活动。</p>
+    {% if pending %}
+    <div class="controls">
+      {% if sync_status.backfill_active %}
+      <form method="post" action="/sync/history"><button class="secondary" name="mode" value="pause">暂停历史同步</button></form>
+      {% else %}
+      <form method="post" action="/sync/history"><button name="mode" value="resume">继续历史同步</button></form>
+      {% endif %}
+    </div>
+    {% endif %}
+    <form method="post" action="/sync/history" class="controls">
+      <button class="secondary" name="mode" value="90">同步近 90 天</button>
+      <button class="secondary" name="mode" value="365">同步近一年</button>
+    </form>
+    <form method="post" action="/sync/history" class="controls">
+      <label>最早同步日期<input name="start" type="date" required></label>
+      <button class="secondary" name="mode" value="custom">扩展至该日期</button>
+    </form>
+  </details>
+</section>
+<section class="sync-interval">
+  <h2>同步频率</h2>
+  <form method="post" action="/settings" class="controls">
+    <label>同步间隔（分钟）<input type="number" name="minutes" min="1" max="1440" value="{{ settings_minutes }}" required></label>
+    <button>保存</button>
+  </form>
+  <p class="meta">时区 Asia/Shanghai</p>
+</section>
+</div>

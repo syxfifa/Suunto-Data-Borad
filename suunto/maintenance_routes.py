@@ -79,6 +79,7 @@ def maintenance_router(store, config, access, mcp_state, prune_logs):
     @router.get("/export.csv")
     def export_csv(source: str = "", start: str = "", end: str = "", format: str = "raw", share: bool = False,
                    sport: str = "", q: str = "", km: str = "", minutes: str = "", tss: str = "",
+                   tag: str = "", gear: str = "",
                    purpose: Literal["share", "archive", "columns"] | None = None):
         if purpose is not None:
             share = purpose == "share"
@@ -91,23 +92,26 @@ def maintenance_router(store, config, access, mcp_state, prune_logs):
             raise HTTPException(422, str(exc)) from exc
         rows = csv_cells(store, source, begin, finish, format=format, share=share, sport=sport, search=q.strip(),
                          hrv_field=config.read().get("wellness_fields", {}).get("hrv"),
-                         minimums=minimums)
+                         minimums=minimums, tag=tag.strip(), gear=gear.strip())
         name = "suunto-share.csv" if share else "suunto.csv"
         return StreamingResponse(csv_chunks(rows), media_type="text/csv",
                                  headers={**NO_CACHE, "Content-Disposition": f'attachment; filename="{name}"'})
 
     @router.get("/export")
     def export_options(request: Request, source: str = "", start: str = "", end: str = "",
-                       sport: str = "", q: str = "", km: str = "", minutes: str = "", tss: str = ""):
+                       sport: str = "", q: str = "", km: str = "", minutes: str = "", tss: str = "",
+                       tag: str = "", gear: str = ""):
         filters = {"source": source, "start": start.strip(), "end": end.strip()}
-        criteria = {key: value for key, value in (("sport", sport), ("q", q.strip()), ("km", km),
-                    ("minutes", minutes), ("tss", tss)) if value.strip()} if source == "workouts" else {}
+        criteria = {key: value for key, value in (("sport", sport), ("q", q.strip()), ("tag", tag.strip()),
+                    ("gear", gear.strip()), ("km", km), ("minutes", minutes), ("tss", tss))
+                    if value.strip()} if source == "workouts" else {}
         count, message = None, None
         try:
             begin, finish, minimums = export_bounds(source, filters["start"], filters["end"], km, minutes, tss)
             filters["start"] = begin.date().isoformat() if begin else ""
             filters["end"] = (finish.date() - timedelta(days=1)).isoformat() if finish else ""
-            clause, parameters = export_filter(source, begin, finish, sport=sport, search=q.strip(), minimums=minimums)
+            clause, parameters = export_filter(source, begin, finish, sport=sport, search=q.strip(),
+                                               minimums=minimums, tag=tag.strip(), gear=gear.strip())
             count = store.query(f"SELECT count(*) AS n FROM records WHERE {clause}", parameters)[0]["n"]
         except ValueError as exc:
             message = str(exc)

@@ -791,3 +791,18 @@ class ReportsTest(unittest.TestCase):
                 share_csv = browser.get("/export.csv", params={"source": "workouts", "purpose": "share", "tag": "节奏跑"}).text
                 self.assertNotIn("Vaporfly 3", share_csv)
                 self.assertNotIn("体感顺畅", share_csv)
+
+                # Security headers: CSP restricts script-src; POST /workout/notes redirect sets Cache-Control: no-store
+                self.assertIn("script-src 'self'", browser.get("/").headers.get("content-security-policy", ""))
+                note_redirect = browser.post(
+                    "/workout/notes",
+                    data={"key": "w3", "tags": "节奏跑", "gear": "Vaporfly 3", "rpe": "7", "note": "体感顺畅"},
+                    headers={"origin": "http://testserver"},
+                    follow_redirects=False,
+                )
+                self.assertEqual(note_redirect.headers.get("cache-control"), "no-store")
+
+        # Adaptive sleep sparkline (zero_base=False) preserves clear vertical variation for 6.5h-8.0h sleep
+        sleep_sp = sparkline_points([6.5, 7.2, 8.0], width=120, height=40, pad=4, zero_base=False)
+        ys = [dot["y"] for dot in sleep_sp["dots"]]
+        self.assertGreater(max(ys) - min(ys), 15)

@@ -385,15 +385,21 @@ def aerobic_efficiency_series(rows, weekly, first, last, sport=""):
     }
 
 
-def sparkline_points(values, *, selected_idx=None, width=120, height=34, pad=4):
+def sparkline_points(values, *, selected_idx=None, width=120, height=34, pad=4, zero_base=True):
     """Build smooth SVG sparkline path, area fill path, and dots from observed values."""
     total = len(values)
     points = [(i, float(v)) for i, v in enumerate(values) if v is not None]
     if not points or all(v <= 0 for _, v in points):
         return {"has_data": False, "line": "", "area": "", "dots": [], "baseline_y": height - pad}
     vals = [v for _, v in points]
-    low = min(0.0, min(vals))
-    high = max(vals)
+    if zero_base:
+        low = min(0.0, min(vals))
+        high = max(vals)
+    else:
+        vmin, vmax = min(vals), max(vals)
+        margin = max(0.35, (vmax - vmin) * 0.18) if vmax > vmin else 0.5
+        low = max(0.0, vmin - margin)
+        high = vmax + margin
     span = high - low
     inner_w = max(1.0, width - 2 * pad)
     inner_h = max(1.0, height - 2 * pad)

@@ -716,6 +716,9 @@ def create_app(data_dir=None, *, client=None):
         changes = {"sleep_stage_unit": sleep_stage_unit, "wellness_fields": fields}
         if not section:
             changes["weekly_km"] = distance_goal
+            changes["weekly_goal_metric"] = "km"
+            changes["weekly_goal_value"] = distance_goal
+            changes["weekly_goal_sport"] = ""
             if step_goal is not None:
                 changes["step_goal"] = steps
             if primary_source is not None:

@@ -37,7 +37,11 @@ class RequestSecurity:
         async def secured_send(message):
             if message["type"] == "http.response.start":
                 headers = MutableHeaders(scope=message)
-                headers.setdefault("Content-Security-Policy", "frame-ancestors 'none'; base-uri 'none'; object-src 'none'")
+                headers.setdefault(
+                    "Content-Security-Policy",
+                    "frame-ancestors 'none'; base-uri 'none'; object-src 'none'; "
+                    "script-src 'self' https://webapi.amap.com https://restapi.amap.com blob:",
+                )
                 headers.setdefault("X-Frame-Options", "DENY")
                 headers.setdefault("X-Content-Type-Options", "nosniff")
                 headers.setdefault("Cross-Origin-Resource-Policy", "same-origin")

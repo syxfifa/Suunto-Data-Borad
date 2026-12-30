@@ -237,7 +237,7 @@ def report_router(store, config, dashboard, mcp_state, retry_after, account_has_
             preferences.get("wellness_fields", {}), preferences.get("sleep_stage_unit", "seconds"),
         )
         week_inline_chart = week_bar_chart(rolling_workouts, rolling_start, day, selected_day=chosen)
-        sleep_spark = sparkline_points([item["sleep"] for item in rolling_days], selected_idx=6, width=156, height=46, pad=5)
+        sleep_spark = sparkline_points([item["sleep"] for item in rolling_days], selected_idx=6, width=156, height=46, pad=5, zero_base=False)
         training_sparks = {
             metric: sparkline_points([item[metric] for item in rolling_days], selected_idx=6, width=118, height=32, pad=4)
             for metric in ("km", "minutes", "tss")
@@ -529,16 +529,20 @@ def report_router(store, config, dashboard, mcp_state, retry_after, account_has_
                                                            "sport": sport_name(row), "return_to": detail_url})
         peer_baseline = None
         if stamp:
-            peer_begin = (datetime.fromisoformat(stamp) - timedelta(days=90)).isoformat()
-            p_where, p_params = workout_filter(
-                "source='workouts' AND record_key!=? AND occurred_at>=? AND occurred_at<=?",
-                [id, peer_begin, stamp], sport=sport_name(row),
-            )
-            peer_rows = [
-                (item["occurred_at"], json.loads(item["payload"]))
-                for item in store.query(f"SELECT occurred_at, payload FROM records WHERE {p_where}", p_params)
-            ]
-            peer_baseline = workout_peer_baseline(row, peer_rows)
+            try:
+                peer_begin = (datetime.fromisoformat(stamp) - timedelta(days=90)).isoformat()
+            except ValueError:
+                peer_begin = None
+            if peer_begin:
+                p_where, p_params = workout_filter(
+                    "source='workouts' AND record_key!=? AND occurred_at>=? AND occurred_at<=?",
+                    [id, peer_begin, stamp], sport=sport_name(row),
+                )
+                peer_rows = [
+                    (item["occurred_at"], json.loads(item["payload"]))
+                    for item in store.query(f"SELECT occurred_at, payload FROM records WHERE {p_where}", p_params)
+                ]
+                peer_baseline = workout_peer_baseline(row, peer_rows)
         metrics = workout_metrics(row)
         key_labels = ("距离（km）", "时长（分钟）", "平均配速（min/km）", "平均速度（km/h）", "平均心率（bpm）", "TSS")
         return dashboard(request, row.get("workoutName") or sport_name(row), workout=row, workout_id=id,
@@ -568,7 +572,7 @@ def report_router(store, config, dashboard, mcp_state, retry_after, account_has_
         params = {"id": key, "saved": "1"}
         if back:
             params["return_to"] = back
-        return RedirectResponse("/workout?" + urlencode(params) + "#workout-notes", 303)
+        return RedirectResponse("/workout?" + urlencode(params) + "#workout-notes", 303, headers=NO_CACHE)
 
     @router.get("/sleep-recovery")
     def sleep_recovery(request: Request, days: Annotated[int, Query(ge=7, le=90)] = 28,

@@ -1,5 +1,11 @@
 # Suunto Data Borad 变更记录
 
+## V1.0.50
+
+- **安全加固**：在 `Content-Security-Policy` 响应头中增加 `script-src 'self' https://webapi.amap.com https://restapi.amap.com blob:` 纵深限制；为 `POST /workout/notes` 的 303 重定向补齐 `Cache-Control: no-store` 与 `Referrer-Policy: no-referrer`。
+- **问题修复**：修复首页「睡眠时长」滚动 7 天迷你曲线因纵轴强行从 0 起算导致起伏过平的问题（改为自适应纵轴范围）；修复 `POST /preferences` 旧全量保存路径未同步清空 `weekly_goal_value` 的兼容问题；为活动详情同类均值查询增加异常时间戳防御。
+- **文档更新**：按当前 V1.0.50 完整功能与模块架构重写 `README.md`。
+
 ## V1.0.49
 
 - **24/7 原始字段体检**：设置页「同步详情与诊断」新增只读字段体检表，展示最近睡眠/恢复记录的原始键名、类型及识别状态（不含个人数值），快速排查 HRV 与睡眠阶段字段命中情况。
